@@ -265,6 +265,8 @@ let updateCheckPending = false;
 let updateApplying = false;
 let updateResultPending = false;
 let updateResultSeenKey = null;
+let updateApplyStartedAtMs = 0;
+let updateExpectedDisconnect = false;
 const updateResultStorageKey = 'tipbot.updateResultSeen';
 let nextUpdateCheckAt = 0;
 let modalUserId = null;
@@ -573,6 +575,12 @@ async function loadUpdateResult() {
     const expectedVersion = String(data.expectedVersion || '');
     const updatedUtc = String(data.updatedUtc || '');
     const detail = String(data.detail || '').trim();
+    if (updateApplying) {
+      const resultTime = Date.parse(updatedUtc);
+      // Ignore a terminal result from an earlier updater run. Otherwise it
+      // clears updateApplying and exposes the expected host shutdown as an error.
+      if (!Number.isFinite(resultTime) || resultTime + 2000 < updateApplyStartedAtMs) return;
+    }
     let message;
     let isError = false;
     switch (resultState) {
@@ -602,6 +610,7 @@ async function loadUpdateResult() {
     const completed = resultState === 'Succeeded' || resultState === 'PostSuccessFailed';
     if (failed || completed) {
       updateApplying = false;
+      updateExpectedDisconnect = false;
       const candidate = parseVersion(expectedVersion);
       const installed = parseVersion(state.version);
       if (failed && candidate && installed && compareVersions(candidate, installed) > 0) {
@@ -703,6 +712,8 @@ async function applyUpdate() {
   if (!confirm('Streamer.bot закроется и перезапустится для установки обновления. Продолжить?')) return;
   const version = updateCandidateVersion;
   updateApplying = true;
+  updateExpectedDisconnect = true;
+  updateApplyStartedAtMs = Date.now();
   updateStatus = 'updating';
   renderUpdate();
   try {
@@ -710,6 +721,8 @@ async function applyUpdate() {
     toast('Обновление запущено. Streamer.bot перезапустится.');
   } catch (error) {
     updateApplying = false;
+    updateExpectedDisconnect = false;
+    updateApplyStartedAtMs = 0;
     updateStatus = 'available';
     renderUpdate();
     toast('Не удалось запустить обновление: ' + error.message, true);
@@ -743,7 +756,7 @@ async function loadSnapshot() {
     state.loaded = true;
     renderAll();
   } catch (error) {
-    if (!updateApplying) toast('Не удалось обновить данные: ' + error.message, true);
+    if (!updateApplying && !updateExpectedDisconnect) toast('Не удалось обновить данные: ' + error.message, true);
   } finally {
     snapshotPending = false;
     checkUpdatesIfDue();
