@@ -55,9 +55,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .brand h1 { margin: 0 0 2px; font-size: 20px; letter-spacing: .2px; }
 .brand small { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
 .top-actions { display: flex; align-items: center; gap: 10px; }
-.update-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #33424f; border-radius: 10px; background: #111b25; color: #7f8e9b; }
+.update-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #33424f; border-radius: 10px; background: #111b25; color: #7f8e9b; cursor: pointer; }
+.update-button:disabled { cursor: default; }
 .update-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.update-button.current { border-color: #33424f; background: #111b25; color: #7f8e9b; }
+.update-button.current:hover { border-color: #4a5a68; background: #16222d; color: #a7b4c0; }
 .update-button.available { border-color: #78a852; background: #28431f; color: var(--accent2); box-shadow: 0 5px 18px #9df45b20; }
+.update-button:hover:not(:disabled) { border-color: #9df45b; color: var(--accent2); }
 .update-button.available:hover { background: #34562a; }
 .switch-area { display: flex; align-items: center; gap: 11px; padding: 8px 10px 8px 13px; background: #0c141d; border: 1px solid var(--line); border-radius: 12px; }
 .switch-text { text-align: right; }
@@ -259,6 +263,9 @@ let updateStatus = 'checking';
 let updateCandidateVersion = null;
 let updateCheckPending = false;
 let updateApplying = false;
+let updateResultPending = false;
+let updateResultSeenKey = null;
+const updateResultStorageKey = 'tipbot.updateResultSeen';
 let nextUpdateCheckAt = 0;
 let modalUserId = null;
 let toastTimer;
@@ -356,15 +363,17 @@ function renderUpdate() {
   const button = document.getElementById('updateButton');
   const tooltips = {
     checking: 'Проверка обновлений…',
-    none: 'Установлена актуальная версия',
-    error: 'Не удалось проверить обновления',
-    unconfigured: 'Обновление недоступно: релиз или его файлы не настроены',
+    none: 'Установлена актуальная версия. Нажмите, чтобы проверить снова',
+    error: 'Не удалось проверить обновления. Нажмите, чтобы повторить',
+    unconfigured: 'Релиз или его файлы не настроены. Нажмите, чтобы проверить снова',
     updating: 'Обновление запущено',
     available: updateCandidateVersion ? 'Доступна версия ' + updateCandidateVersion : 'Доступно обновление'
   };
   const tooltip = tooltips[updateStatus] || tooltips.error;
-  button.disabled = updateStatus !== 'available' || updateApplying;
+  button.disabled = updateApplying;
+  button.setAttribute('aria-disabled', String(updateApplying));
   button.classList.toggle('available', updateStatus === 'available' && !updateApplying);
+  button.classList.toggle('current', updateStatus === 'none' && !updateApplying);
   button.title = tooltip;
   button.setAttribute('aria-label', tooltip);
 }
@@ -535,6 +544,71 @@ function compareVersions(left, right) {
   return 0;
 }
 
+function isUpdateResultSeen(key) {
+  if (updateResultSeenKey === key) return true;
+  try {
+    return window.localStorage.getItem(updateResultStorageKey) === key;
+  } catch {
+    return false;
+  }
+}
+
+function rememberUpdateResult(key) {
+  updateResultSeenKey = key;
+  try {
+    window.localStorage.setItem(updateResultStorageKey, key);
+  } catch {
+    // Если хранилище недоступно, ключ сохранён в памяти на время жизни страницы.
+  }
+}
+
+async function loadUpdateResult() {
+  if (updateResultPending) return;
+  updateResultPending = true;
+  try {
+    const response = await fetch('/admin/api/update/status');
+    const data = await readResponse(response);
+    if (!data || data.ok !== true || typeof data.state !== 'string') return;
+    const resultState = data.state;
+    const expectedVersion = String(data.expectedVersion || '');
+    const updatedUtc = String(data.updatedUtc || '');
+    const detail = String(data.detail || '').trim();
+    let message;
+    let isError = false;
+    switch (resultState) {
+      case 'Succeeded':
+        message = 'Обновление до версии ' + expectedVersion + ' успешно установлено.';
+        break;
+      case 'Failed':
+        message = 'Обновление не выполнено.';
+        isError = true;
+        break;
+      case 'FailedRolledBack':
+        message = 'Обновление не выполнено. Предыдущая версия восстановлена.';
+        isError = true;
+        break;
+      case 'FailedRecovery':
+        message = 'Обновление и автоматический откат не завершились. Проверьте backup.';
+        isError = true;
+        break;
+      case 'PostSuccessFailed':
+        message = 'Обновление установлено, но завершение обновления содержит ошибку.';
+        isError = true;
+        break;
+      default:
+        return;
+    }
+    const key = JSON.stringify([resultState, updatedUtc, expectedVersion]);
+    if (isUpdateResultSeen(key)) return;
+    rememberUpdateResult(key);
+    toast(message + (detail ? ' ' + detail : ''), isError);
+  } catch {
+    // Следующий цикл snapshot повторит запрос без дополнительного таймера.
+  } finally {
+    updateResultPending = false;
+  }
+}
+
 async function checkForUpdates() {
   if (updateCheckPending || updateApplying) return;
   updateCheckPending = true;
@@ -587,6 +661,19 @@ function checkUpdatesIfDue() {
   if (!state.loaded || updateApplying || updateCheckPending || Date.now() < nextUpdateCheckAt) return;
   nextUpdateCheckAt = Date.now() + 6 * 60 * 60 * 1000;
   checkForUpdates();
+}
+
+async function handleUpdateButton() {
+  if (updateApplying) return;
+  if (updateStatus === 'available') {
+    await applyUpdate();
+    return;
+  }
+  nextUpdateCheckAt = Date.now() + 6 * 60 * 60 * 1000;
+  await checkForUpdates();
+  if (updateStatus === 'none') toast('Установлена актуальная версия');
+  else if (updateStatus === 'error') toast('Не удалось проверить обновления. Попробуйте позже.', true);
+  else if (updateStatus === 'unconfigured') toast('В релизе нет нужных файлов обновления.', true);
 }
 
 async function applyUpdate() {
@@ -803,7 +890,7 @@ document.getElementById('paidTipsPerUnit').addEventListener('input', () => { set
 document.getElementById('donationUnitRub').addEventListener('input', () => { settingsDirty = true; });
 search.addEventListener('input', renderUsers);
 document.getElementById('toggle').addEventListener('click', togglePause);
-document.getElementById('updateButton').addEventListener('click', applyUpdate);
+document.getElementById('updateButton').addEventListener('click', handleUpdateButton);
 document.getElementById('close').addEventListener('click', closeModal);
 modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
 document.addEventListener('keydown', event => { if (event.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
@@ -822,7 +909,11 @@ if (['users', 'recent', 'donations', 'stats', 'settings'].includes(initialPage))
 
 renderAll();
 loadSnapshot();
-setInterval(loadSnapshot, 2000);
+loadUpdateResult();
+setInterval(() => {
+  loadSnapshot();
+  loadUpdateResult();
+}, 2000);
 </script>
 </body>
 </html>

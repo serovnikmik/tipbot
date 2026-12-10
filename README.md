@@ -281,7 +281,7 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 
 Под заголовком `TipBot` отображается текущая assembly informational version. Иконка слева от pause проверяет публичный `serovnikmik/tipbot` latest stable release при открытии панели и раз в 6 часов, пока панель открыта. Она активна только при более новом `vX.Y.Z` с exact ZIP+SHA256 assets.
 
-После подтверждения `POST /admin/api/update/apply` запускает только canonical `TipBotUpdater.exe`. Внешний updater сам повторно проверяет GitHub candidate, SHA256/MANIFEST/ZIP allowlist, gracefully закрывает host, выполняет backup/deploy/actions patch, сохраняет персональную аватарку, запускает host и проверяет health. При ошибке после записи восстанавливает data+TipBot вместе. Постоянного updater process/timer нет.
+После подтверждения `POST /admin/api/update/apply` запускает только canonical `TipBotUpdater.exe`. `GET /admin/api/update/status` читает newest sanitized status из InstallRoot/logs; админка один раз показывает toast об успешном обновлении, ошибке или rollback после перезапуска. Внешний updater сам повторно проверяет GitHub candidate, SHA256/MANIFEST/ZIP allowlist, gracefully закрывает host, выполняет backup/deploy/actions patch, сохраняет персональную аватарку, запускает host и проверяет health. При ошибке после записи восстанавливает data+TipBot вместе. Постоянного updater process/timer нет.
 
 Первая версия с этой механикой — v1.4.0, её нужно один раз установить через `update_tipbot.ps1`. Публикация releases описана в `GITHUB_RELEASE_RU.md`. SHA256/MANIFEST — integrity checks, не независимая подпись издателя.
 

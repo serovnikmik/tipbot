@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 using System.Text;
 using TipBot.Internal;
 
@@ -362,6 +363,12 @@ namespace TipBot
                 ProcessAdminPaid(context);
                 return;
             }
+            if (string.Equals(path, "/admin/api/update/status", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "GET")) return;
+                WriteAdminJson(context.Response, GetAdminUpdateStatus(), 200);
+                return;
+            }
             if (string.Equals(path, "/admin/api/update/apply", StringComparison.Ordinal))
             {
                 if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
@@ -478,6 +485,90 @@ namespace TipBot
                 }
             };
             WriteAdminJson(context.Response, response, 200);
+        }
+
+        private AdminUpdateStatusResponse GetAdminUpdateStatus()
+        {
+            try
+            {
+                DirectoryInfo appRoot = new DirectoryInfo(_contentRoot).Parent;
+                DirectoryInfo installRoot = appRoot == null ? null : appRoot.Parent;
+                if (installRoot == null) return EmptyUpdateStatus();
+
+                var logs = new DirectoryInfo(Path.Combine(installRoot.FullName, "logs"));
+                if (!logs.Exists) return EmptyUpdateStatus();
+                if ((logs.Attributes & FileAttributes.ReparsePoint) != 0) return UnreadableUpdateStatus();
+
+                FileInfo newest = null;
+                foreach (FileInfo candidate in logs.EnumerateFiles("TipBotUpdater-*.status.json", SearchOption.TopDirectoryOnly))
+                {
+                    if (newest == null || candidate.LastWriteTimeUtc > newest.LastWriteTimeUtc) newest = candidate;
+                }
+                if (newest == null) return EmptyUpdateStatus();
+
+                newest.Refresh();
+                if (!newest.Exists || newest.Length > 64 * 1024
+                    || (newest.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    return UnreadableUpdateStatus();
+
+                UpdateStatusDocument document;
+                using (var stream = new FileStream(newest.FullName, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan))
+                {
+                    if (stream.Length > 64 * 1024) return UnreadableUpdateStatus();
+                    var serializer = new DataContractJsonSerializer(typeof(UpdateStatusDocument));
+                    document = (UpdateStatusDocument)serializer.ReadObject(stream);
+                }
+                if (document == null) return UnreadableUpdateStatus();
+                return new AdminUpdateStatusResponse
+                {
+                    Ok = true,
+                    State = SanitizeUpdateStatusText(document.State),
+                    ExpectedVersion = SanitizeUpdateStatusText(document.ExpectedVersion),
+                    UpdatedUtc = SanitizeUpdateStatusText(document.UpdatedUtc),
+                    Detail = SanitizeUpdateStatusText(document.Detail)
+                };
+            }
+            catch
+            {
+                return UnreadableUpdateStatus();
+            }
+        }
+
+        private static AdminUpdateStatusResponse EmptyUpdateStatus()
+        {
+            return new AdminUpdateStatusResponse
+            {
+                Ok = true,
+                State = "none",
+                ExpectedVersion = "",
+                UpdatedUtc = "",
+                Detail = ""
+            };
+        }
+
+        private static AdminUpdateStatusResponse UnreadableUpdateStatus()
+        {
+            return new AdminUpdateStatusResponse
+            {
+                Ok = true,
+                State = "error",
+                ExpectedVersion = "",
+                UpdatedUtc = "",
+                Detail = "Update status is unreadable."
+            };
+        }
+
+        private static string SanitizeUpdateStatusText(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            var result = new StringBuilder(Math.Min(value.Length, 256));
+            foreach (char c in value)
+            {
+                if (result.Length == 256) break;
+                result.Append(char.IsControl(c) ? ' ' : c);
+            }
+            return result.ToString().Trim();
         }
 
         private void ProcessAdminUpdateApply(HttpListenerContext context)
@@ -864,6 +955,19 @@ namespace TipBot
             return png || jpeg || gif;
         }
 
+        [DataContract]
+        private sealed class UpdateStatusDocument
+        {
+            [DataMember(Name = "state", IsRequired = true)]
+            internal string State { get; set; }
+            [DataMember(Name = "expectedVersion", IsRequired = true)]
+            internal string ExpectedVersion { get; set; }
+            [DataMember(Name = "updatedUtc", IsRequired = true)]
+            internal string UpdatedUtc { get; set; }
+            [DataMember(Name = "detail", IsRequired = true)]
+            internal string Detail { get; set; }
+        }
+
         private sealed class OverlayEntry
         {
             internal OutboxItem Item;
@@ -988,6 +1092,21 @@ namespace TipBot
         public bool Ok { get; set; }
         [DataMember(Name = "version", Order = 2)]
         public string Version { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminUpdateStatusResponse
+    {
+        [DataMember(Name = "ok", Order = 1)]
+        public bool Ok { get; set; }
+        [DataMember(Name = "state", Order = 2)]
+        public string State { get; set; }
+        [DataMember(Name = "expectedVersion", Order = 3)]
+        public string ExpectedVersion { get; set; }
+        [DataMember(Name = "updatedUtc", Order = 4)]
+        public string UpdatedUtc { get; set; }
+        [DataMember(Name = "detail", Order = 5)]
+        public string Detail { get; set; }
     }
 
     [DataContract]

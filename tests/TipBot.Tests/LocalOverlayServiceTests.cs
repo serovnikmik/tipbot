@@ -25,7 +25,7 @@ namespace TipBot.Tests
 
         private LocalOverlayService Service(Func<string, string, string> resolver = null)
         {
-            string root = Path.Combine(RunDirectory, "www-" + _services.Count.ToString());
+            string root = Path.Combine(RunDirectory, "install-" + _services.Count.ToString(), "app", "TipBot");
             Directory.CreateDirectory(Path.Combine(root, "overlay"));
             Directory.CreateDirectory(Path.Combine(root, "admin"));
             Directory.CreateDirectory(Path.Combine(root, "assets", "fonts"));
@@ -180,7 +180,7 @@ namespace TipBot.Tests
             StringAssert.Contains("\"displayName\":\"User100\"", json);
             StringAssert.Contains("\"donations\":[{\"donationId\":\"admin-donation\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false}],\"donationPaidTotal\":\"6\"", json);
-            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"2.0.0\"}", json);
+            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"2.0.1\"}", json);
             Assert.IsFalse(json.Contains("\"PaidBalance\""));
             Assert.IsFalse(json.Contains("\"paidBalance\":6"));
         }
@@ -218,6 +218,103 @@ namespace TipBot.Tests
         }
 
         [Test]
+        public void AdminUpdateStatusReturnsSucceededThenNewestFailedRolledBackPayload()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            var older = new DateTime(2026, 12, 10, 10, 0, 0, DateTimeKind.Utc);
+            WriteUpdateStatus("succeeded",
+                "{\"state\":\"Succeeded\",\"expectedVersion\":\"2.0.1\",\"updatedUtc\":\"2026-12-10T10:00:00.0000000Z\",\"detail\":\"Updated host healthy.\"}",
+                older);
+
+            string succeeded = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode succeededStatus);
+            Assert.AreEqual(HttpStatusCode.OK, succeededStatus);
+            Assert.AreEqual("{\"ok\":true,\"state\":\"Succeeded\",\"expectedVersion\":\"2.0.1\",\"updatedUtc\":\"2026-12-10T10:00:00.0000000Z\",\"detail\":\"Updated host healthy.\"}", succeeded);
+
+            string detail = "rollback\r\n" + new string('x', 300);
+            WriteUpdateStatus("failed",
+                "{\"state\":\"FailedRolledBack\",\"expectedVersion\":\"2.0.2\",\"updatedUtc\":\"2026-12-10T10:01:00.0000000Z\",\"detail\":\""
+                    + detail.Replace("\r", "\\r").Replace("\n", "\\n") + "\"}",
+                older.AddSeconds(1));
+            string failed = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode failedStatus);
+            string sanitizedDetail = ("rollback  " + new string('x', 300)).Substring(0, 256);
+            Assert.AreEqual(HttpStatusCode.OK, failedStatus);
+            Assert.AreEqual("{\"ok\":true,\"state\":\"FailedRolledBack\",\"expectedVersion\":\"2.0.2\",\"updatedUtc\":\"2026-12-10T10:01:00.0000000Z\",\"detail\":\""
+                + sanitizedDetail + "\"}", failed);
+        }
+
+        [Test]
+        public void AdminUpdateStatusReturnsNoneWithoutLogsOrMatchingFiles()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            const string expected = "{\"ok\":true,\"state\":\"none\",\"expectedVersion\":\"\",\"updatedUtc\":\"\",\"detail\":\"\"}";
+
+            string missing = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode missingStatus);
+            Assert.AreEqual(HttpStatusCode.OK, missingStatus);
+            Assert.AreEqual(expected, missing);
+
+            string logs = UpdateLogsDirectory();
+            Directory.CreateDirectory(logs);
+            File.WriteAllText(Path.Combine(logs, "unrelated.json"), "{}");
+            string empty = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode emptyStatus);
+            Assert.AreEqual(HttpStatusCode.OK, emptyStatus);
+            Assert.AreEqual(expected, empty);
+        }
+
+        [Test]
+        public void AdminUpdateStatusSanitizesMalformedAndOversizedNewestFiles()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            var older = new DateTime(2026, 12, 10, 10, 0, 0, DateTimeKind.Utc);
+            WriteUpdateStatus("valid",
+                "{\"state\":\"Succeeded\",\"expectedVersion\":\"2.0.1\",\"updatedUtc\":\"2026-12-10T10:00:00.0000000Z\",\"detail\":\"valid\"}",
+                older);
+            WriteUpdateStatus("malformed", "not json C:\\secret\\status.json", older.AddSeconds(1));
+            const string expected = "{\"ok\":true,\"state\":\"error\",\"expectedVersion\":\"\",\"updatedUtc\":\"\",\"detail\":\"Update status is unreadable.\"}";
+
+            string malformed = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode malformedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, malformedStatus);
+            Assert.AreEqual(expected, malformed);
+            Assert.IsFalse(malformed.Contains("C:\\"));
+            Assert.IsFalse(malformed.Contains(RunDirectory));
+
+            WriteUpdateStatus("oversized", new string('x', 64 * 1024 + 1), older.AddSeconds(2));
+            string oversized = Request(service.BaseUrl + "admin/api/update/status", "GET", out HttpStatusCode oversizedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, oversizedStatus);
+            Assert.AreEqual(expected, oversized);
+        }
+
+        [Test]
+        public void AdminUpdateStatusIgnoresPathInjectionAndAllowsOnlyGet()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            WriteUpdateStatus("current",
+                "{\"state\":\"Succeeded\",\"expectedVersion\":\"2.0.1\",\"updatedUtc\":\"2026-12-10T10:00:00.0000000Z\",\"detail\":\"safe\"}",
+                new DateTime(2026, 12, 10, 10, 0, 0, DateTimeKind.Utc));
+            string outside = Path.Combine(RunDirectory, "outside-status.json");
+            File.WriteAllText(outside,
+                "{\"state\":\"Failed\",\"expectedVersion\":\"9.9.9\",\"updatedUtc\":\"injected\",\"detail\":\"injected\"}");
+
+            string json = Request(service.BaseUrl + "admin/api/update/status?path=" + Uri.EscapeDataString(outside),
+                "GET", out HttpStatusCode status);
+            Assert.AreEqual(HttpStatusCode.OK, status);
+            StringAssert.Contains("\"state\":\"Succeeded\"", json);
+            Assert.IsFalse(json.Contains("injected"));
+            Assert.IsFalse(json.Contains(outside));
+
+            string allow = null;
+            Request(service.BaseUrl + "admin/api/update/status", "POST", out HttpStatusCode postStatus,
+                inspect: response => allow = response.Headers["Allow"]);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, postStatus);
+            Assert.AreEqual("GET", allow);
+            Request(service.BaseUrl + "admin/api/update/status", "OPTIONS", out HttpStatusCode optionsStatus);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, optionsStatus);
+        }
+
+        [Test]
         public void AdminUpdateApplyValidatesVersionSecurityAndMissingUpdaterWithoutLaunching()
         {
             int launches = 0;
@@ -228,7 +325,7 @@ namespace TipBot.Tests
             });
             LocalOverlayService service = Service();
             service.Start();
-            const string validPath = "admin/api/update/apply?version=2.0.1";
+            const string validPath = "admin/api/update/apply?version=2.0.2";
 
             Request(service.BaseUrl + validPath, "POST", out HttpStatusCode forbidden);
             Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
@@ -285,16 +382,16 @@ namespace TipBot.Tests
             LocalOverlayService service = Service();
             service.Start();
 
-            string started = AdminPost(service, "admin/api/update/apply?version=2.0.1", out HttpStatusCode startedStatus);
+            string started = AdminPost(service, "admin/api/update/apply?version=2.0.2", out HttpStatusCode startedStatus);
             Assert.AreEqual(HttpStatusCode.OK, startedStatus);
-            Assert.AreEqual("{\"ok\":true,\"version\":\"2.0.1\"}", started);
+            Assert.AreEqual("{\"ok\":true,\"version\":\"2.0.2\"}", started);
             Assert.AreEqual(1, launches);
             Assert.AreEqual(@"C:\TipStreamers.bot\updater\TipBotUpdater.exe", captured.FileName);
             Assert.AreEqual(@"C:\TipStreamers.bot\updater", captured.WorkingDirectory);
-            Assert.AreEqual("2.0.1", captured.Arguments);
+            Assert.AreEqual("2.0.2", captured.Arguments);
             Assert.IsFalse(captured.UseShellExecute);
 
-            AdminPost(service, "admin/api/update/apply?version=2.0.2", out HttpStatusCode secondStatus);
+            AdminPost(service, "admin/api/update/apply?version=2.0.3", out HttpStatusCode secondStatus);
             Assert.AreEqual(HttpStatusCode.Conflict, secondStatus);
             Assert.AreEqual(1, launches);
         }
@@ -669,6 +766,22 @@ namespace TipBot.Tests
             cached.Enqueue(second, "RAKIYANA");
             Assert.AreEqual("/assets/avatars/" + second.TwitchUserId + ".png?v=" + File.GetLastWriteTimeUtc(cache).Ticks,
                 cached.GetQueueSnapshot().Active.Single().AvatarUrl);
+        }
+
+        private string UpdateLogsDirectory()
+        {
+            string appRoot = Directory.GetParent(_contentRoots.Last()).FullName;
+            return Path.Combine(Directory.GetParent(appRoot).FullName, "logs");
+        }
+
+        private string WriteUpdateStatus(string name, string json, DateTime lastWriteUtc)
+        {
+            string logs = UpdateLogsDirectory();
+            Directory.CreateDirectory(logs);
+            string path = Path.Combine(logs, "TipBotUpdater-" + name + ".status.json");
+            File.WriteAllText(path, json, new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(path, lastWriteUtc);
+            return path;
         }
 
         private static string AdminPost(LocalOverlayService service, string path, out HttpStatusCode status,

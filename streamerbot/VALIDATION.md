@@ -185,3 +185,9 @@ The preparation script injects host base classes and unique class names only int
 - External updater writes work files to updates, successful automatic backups to backups/updates with newest-five retention, and journals to logs. Failed/manual/SQLite/foreign/reparse entries are not pruned. Rollback restores app data+TipBot together.
 - Disposable migration fixture copied a fake legacy host atomically, preserved auth/db/settings/custom assets, limited semantic actions diff, copied newest 10 SQLite backups and left source byte-identical. Repeat migration, wrong checksum and wrong IDs are refused. Normal updates are byte-idempotent and do not replace root updater.
 - Core suite: **133 passed**. Updater suite: **18 passed**. New AppDomain host smoke and PowerShell parser pass. Live migration has not been run during offline validation.
+
+## v2.0.1 update result validation
+
+- New update status endpoint reads the newest bounded sanitized updater status from InstallRoot/logs without arbitrary paths. Missing, malformed and oversized files are handled safely.
+- Admin displays one-time success/failure/rollback notifications after host restart using the existing snapshot loop and localStorage deduplication.
+- Core suite: **137 passed / 0 failed / 0 skipped**. Updater suite remains **18 passed**. Host smoke, migration fixtures and static contracts pass.
