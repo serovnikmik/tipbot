@@ -370,7 +370,7 @@ function renderUpdate() {
     available: updateCandidateVersion ? 'Доступна версия ' + updateCandidateVersion : 'Доступно обновление'
   };
   const tooltip = tooltips[updateStatus] || tooltips.error;
-  button.disabled = updateApplying;
+  button.disabled = false;
   button.setAttribute('aria-disabled', String(updateApplying));
   button.classList.toggle('available', updateStatus === 'available' && !updateApplying);
   button.classList.toggle('current', updateStatus === 'none' && !updateApplying);
@@ -598,6 +598,21 @@ async function loadUpdateResult() {
       default:
         return;
     }
+    const failed = resultState === 'Failed' || resultState === 'FailedRolledBack' || resultState === 'FailedRecovery';
+    const completed = resultState === 'Succeeded' || resultState === 'PostSuccessFailed';
+    if (failed || completed) {
+      updateApplying = false;
+      const candidate = parseVersion(expectedVersion);
+      const installed = parseVersion(state.version);
+      if (failed && candidate && installed && compareVersions(candidate, installed) > 0) {
+        updateCandidateVersion = expectedVersion;
+        updateStatus = 'available';
+      } else {
+        updateCandidateVersion = null;
+        updateStatus = completed ? 'none' : 'error';
+      }
+      renderUpdate();
+    }
     const key = JSON.stringify([resultState, updatedUtc, expectedVersion]);
     if (isUpdateResultSeen(key)) return;
     rememberUpdateResult(key);
@@ -664,16 +679,23 @@ function checkUpdatesIfDue() {
 }
 
 async function handleUpdateButton() {
-  if (updateApplying) return;
-  if (updateStatus === 'available') {
-    await applyUpdate();
+  if (updateApplying) {
+    toast('Обновление уже выполняется. Дождитесь перезапуска Streamer.bot.');
     return;
   }
-  nextUpdateCheckAt = Date.now() + 6 * 60 * 60 * 1000;
-  await checkForUpdates();
-  if (updateStatus === 'none') toast('Установлена актуальная версия');
-  else if (updateStatus === 'error') toast('Не удалось проверить обновления. Попробуйте позже.', true);
-  else if (updateStatus === 'unconfigured') toast('В релизе нет нужных файлов обновления.', true);
+  if (updateStatus !== 'available') {
+    nextUpdateCheckAt = Date.now() + 6 * 60 * 60 * 1000;
+    await checkForUpdates();
+  }
+  if (updateStatus === 'available') {
+    await applyUpdate();
+  } else if (updateStatus === 'none') {
+    toast('Установлена актуальная версия');
+  } else if (updateStatus === 'error') {
+    toast('Не удалось проверить обновления. Попробуйте позже.', true);
+  } else if (updateStatus === 'unconfigured') {
+    toast('В релизе нет нужных файлов обновления.', true);
+  }
 }
 
 async function applyUpdate() {
