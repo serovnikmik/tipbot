@@ -1,0 +1,36 @@
+# Build/test outputs
+**/bin/
+**/obj/
+**/packages/
+**/__pycache__/
+*.py[cod]
+TestResults/
+.dotnet-home/
+.nuget/
+
+# Generated releases and local diagnostics
+/deploy/
+/logs/
+/release_repo/
+*.zip
+*.zip.sha256
+*.log
+*.bak
+*.tmp
+
+# Runtime state and secrets
+.env
+.env.*
+**/auth.db
+**/*token*.json
+**/*tokens*.json
+**/globalVariables.json
+**/globals.json
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+**/data/
+**/backups/

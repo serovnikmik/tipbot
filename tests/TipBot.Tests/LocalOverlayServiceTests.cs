@@ -1,0 +1,718 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using NUnit.Framework;
+using TipBot.Internal;
+
+namespace TipBot.Tests
+{
+    public sealed class LocalOverlayServiceTests : TestBase
+    {
+        private readonly List<LocalOverlayService> _services = new List<LocalOverlayService>();
+        private readonly List<string> _contentRoots = new List<string>();
+
+        [TearDown]
+        public override void TearDown()
+        {
+            UpdaterLauncher.ResetForTests();
+            foreach (LocalOverlayService service in _services) service.Dispose();
+            base.TearDown();
+        }
+
+        private LocalOverlayService Service(Func<string, string, string> resolver = null)
+        {
+            string root = Path.Combine(RunDirectory, "www-" + _services.Count.ToString());
+            Directory.CreateDirectory(Path.Combine(root, "overlay"));
+            Directory.CreateDirectory(Path.Combine(root, "admin"));
+            Directory.CreateDirectory(Path.Combine(root, "assets", "fonts"));
+            Directory.CreateDirectory(Path.Combine(root, "assets", "avatars"));
+            File.WriteAllText(Path.Combine(root, "overlay", "index.html"), "<!doctype html><title>test overlay</title>");
+            File.WriteAllText(Path.Combine(root, "admin", "index.html"), "<!doctype html><title>test admin</title>");
+            File.WriteAllBytes(Path.Combine(root, "assets", "tip-frame-empty.png"), new byte[] { 1, 2, 3 });
+            File.WriteAllBytes(Path.Combine(root, "assets", "fonts", "radiance-light.otf"), new byte[] { 4, 5, 6 });
+            var service = new LocalOverlayService(Engine, root, Path.Combine(root, "assets", "avatars"), resolver, 0);
+            _services.Add(service);
+            _contentRoots.Add(root);
+            return service;
+        }
+
+        private OutboxItem Claimed(string eventId = "overlay-tip")
+        {
+            if (Count("users") == 0) Chat();
+            Tip(eventId);
+            return Engine.ClaimOutbox(new OutboxClaimRequest { Limit = 1 }).Items.Single();
+        }
+
+        [Test]
+        public void QueueDedupesLimitsActiveAndAcknowledgesOnlyOnComplete()
+        {
+            Chat();
+            Donate("overlay-fund", 100);
+            var claimed = new List<OutboxItem>();
+            for (int i = 0; i < 6; i++)
+            {
+                Tip("overlay-six-" + i);
+                claimed.Add(Engine.ClaimOutbox(new OutboxClaimRequest { Limit = 1 }).Items.Single());
+            }
+            LocalOverlayService service = Service();
+            foreach (OutboxItem item in claimed) Assert.IsTrue(service.Enqueue(item, "RAKIYANA"));
+            Assert.IsTrue(service.Enqueue(claimed[0], "RAKIYANA"));
+
+            OverlayQueueSnapshot snapshot = service.GetQueueSnapshot();
+            Assert.AreEqual(4, snapshot.Active.Count);
+            Assert.AreEqual(2, snapshot.Pending.Count);
+            Assert.AreEqual(9000, snapshot.HoldMilliseconds);
+            CollectionAssert.AreEqual(claimed.Take(4).Select(x => x.OutboxId.ToString()), snapshot.Active.Select(x => x.Id));
+            Assert.AreEqual("claimed", Scalar("SELECT status FROM outbox WHERE outbox_id = $id;",
+                new System.Data.SQLite.SQLiteParameter("$id", claimed[0].OutboxId)));
+
+            long completed = claimed[1].OutboxId;
+            Assert.IsTrue(service.Complete(completed));
+            Assert.IsTrue(service.Complete(completed), "Completion must be idempotent after a lost HTTP response.");
+            snapshot = service.GetQueueSnapshot();
+            CollectionAssert.AreEqual(new[] { claimed[0].OutboxId, claimed[2].OutboxId, claimed[3].OutboxId, claimed[4].OutboxId }
+                .Select(x => x.ToString()), snapshot.Active.Select(x => x.Id));
+            Assert.AreEqual(claimed[5].OutboxId.ToString(), snapshot.Pending.Single().Id);
+            Assert.AreEqual("acknowledged", Scalar("SELECT status FROM outbox WHERE outbox_id = $id;",
+                new System.Data.SQLite.SQLiteParameter("$id", completed)));
+        }
+
+        [Test]
+        public void ClaimLeaseRecoversAfterServiceReloadWithoutChangingMetadata()
+        {
+            OutboxItem first = Claimed("overlay-reload");
+            LocalOverlayService service = Service();
+            service.Enqueue(first, "RAKIYANA");
+            service.Dispose();
+            Assert.AreEqual("claimed", Scalar("SELECT status FROM outbox;"));
+
+            Clock.UtcNow = Clock.UtcNow.AddMinutes(2);
+            OutboxItem recovered = Engine.ClaimOutbox(new OutboxClaimRequest { Limit = 1 }).Items.Single();
+            Assert.AreNotEqual(first.ClaimToken, recovered.ClaimToken);
+            Assert.AreEqual(first.TwitchUserId, recovered.TwitchUserId);
+            Assert.AreEqual(first.UserColor, recovered.UserColor);
+            Assert.AreEqual(first.PaletteIndex, recovered.PaletteIndex);
+            Assert.IsFalse(service.Complete(first.OutboxId), "The stale claim token must not acknowledge a reloaded item.");
+
+            LocalOverlayService restarted = Service();
+            restarted.Enqueue(recovered, "RAKIYANA");
+            Assert.IsTrue(restarted.Complete(recovered.OutboxId));
+        }
+
+        [Test]
+        public void ListenerLifecycleRoutesAndCompletionAreLoopbackFunctional()
+        {
+            OutboxItem item = Claimed("overlay-http");
+            LocalOverlayService service = Service();
+            service.Start();
+            int port = service.Port;
+            service.Start();
+            Assert.AreEqual(port, service.Port);
+            Assert.IsTrue(service.IsRunning);
+            Assert.IsTrue(service.Enqueue(item, "RAKIYANA"));
+
+            string overlay = Request(service.BaseUrl + "overlay", "GET", out HttpStatusCode overlayStatus);
+            Assert.AreEqual(HttpStatusCode.OK, overlayStatus);
+            StringAssert.Contains("test overlay", overlay);
+            string queue = Request(service.BaseUrl + "queue.json", "GET", out HttpStatusCode queueStatus);
+            Assert.AreEqual(HttpStatusCode.OK, queueStatus);
+            StringAssert.Contains(item.OutboxId.ToString(), queue);
+            Request(service.BaseUrl + "assets/fonts/radiance-light.otf", "GET", out HttpStatusCode fontStatus);
+            Assert.AreEqual(HttpStatusCode.OK, fontStatus);
+            Request(service.BaseUrl + "assets/not-whitelisted.txt", "GET", out HttpStatusCode missingStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, missingStatus);
+
+            Request(service.BaseUrl + "complete?id=" + item.OutboxId, "POST", out HttpStatusCode completeStatus);
+            Assert.AreEqual(HttpStatusCode.OK, completeStatus);
+            Assert.AreEqual("acknowledged", Scalar("SELECT status FROM outbox;"));
+            service.Stop();
+            service.Stop();
+            Assert.IsFalse(service.IsRunning);
+            service.Start();
+            Assert.IsTrue(service.IsRunning);
+            service.Dispose();
+            service.Dispose();
+            Assert.IsFalse(service.IsRunning);
+        }
+
+        [Test]
+        public void AdminPageAndSnapshotExposeCamelCaseStringsRecentStatsAndVersionedAvatars()
+        {
+            Chat("100");
+            Chat("200", login: "user200", displayName: "User200");
+            Tip("admin-recent-first", "100");
+            Clock.UtcNow = Clock.UtcNow.AddSeconds(1);
+            Tip("admin-recent-second", "200");
+            Donate("admin-donation", 100);
+            LocalOverlayService service = Service();
+            string cache = Path.Combine(_contentRoots.Last(), "assets", "avatars", "100.png");
+            File.WriteAllBytes(cache, new byte[] { 0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0 });
+            var modified = new DateTime(2026, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(cache, modified);
+            service.Start();
+
+            string adminCache = null;
+            string admin = Request(service.BaseUrl + "admin", "GET", out HttpStatusCode adminStatus,
+                inspect: response => adminCache = response.Headers["Cache-Control"]);
+            Assert.AreEqual(HttpStatusCode.OK, adminStatus);
+            StringAssert.Contains("test admin", admin);
+            Assert.AreEqual("no-store", adminCache);
+            Request(service.BaseUrl + "admin/", "GET", out HttpStatusCode adminSlashStatus);
+            Assert.AreEqual(HttpStatusCode.OK, adminSlashStatus);
+
+            string snapshotCache = null;
+            string json = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode status,
+                inspect: response => snapshotCache = response.Headers["Cache-Control"]);
+            Assert.AreEqual(HttpStatusCode.OK, status);
+            Assert.AreEqual("no-store", snapshotCache);
+            json = json.Replace("\\/", "/");
+            StringAssert.StartsWith("{\"paused\":false,\"users\":[", json);
+            StringAssert.Contains("\"twitchUserId\":\"100\",\"login\":\"user100\",\"displayName\":\"User100\"", json);
+            StringAssert.Contains("\"freeBalance\":\"2\",\"paidBalance\":\"9\"", json);
+            StringAssert.Contains("\"avatarUrl\":\"/assets/avatars/100.png?v=" + modified.Ticks + "\"", json);
+            StringAssert.Contains("\"twitchUserId\":\"200\"", json);
+            StringAssert.Contains("\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", json);
+            StringAssert.Contains("\"recent\":[{\"displayName\":\"User200\",\"createdUtc\":\"", json);
+            StringAssert.Contains("\"displayName\":\"User100\"", json);
+            StringAssert.Contains("\"donations\":[{\"donationId\":\"admin-donation\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"", json);
+            StringAssert.Contains("\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false}],\"donationPaidTotal\":\"6\"", json);
+            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"1.4.0\"}", json);
+            Assert.IsFalse(json.Contains("\"PaidBalance\""));
+            Assert.IsFalse(json.Contains("\"paidBalance\":6"));
+        }
+
+        [Test]
+        public void AdminPausePersistsAndExistingClaimedQueueStillCompletes()
+        {
+            Chat();
+            Donate("admin-pause-funds", 50);
+            Tip("admin-pause-tip");
+            OutboxItem item = Engine.ClaimOutbox(new OutboxClaimRequest { Limit = 1 }).Items.Single();
+            LocalOverlayService service = Service();
+            service.Start();
+            Assert.IsTrue(service.Enqueue(item, "RAKIYANA"));
+
+            string json = AdminPost(service, "admin/api/pause?paused=1", out HttpStatusCode pauseStatus);
+            Assert.AreEqual(HttpStatusCode.OK, pauseStatus);
+            Assert.AreEqual("{\"ok\":true,\"paused\":true}", json);
+            Engine = CreateEngine();
+            Assert.IsTrue(Engine.GetTipsPaused());
+            Assert.AreEqual(TipOutcome.Paused, Tip("admin-new-paused-tip").Outcome);
+            Assert.AreEqual(1, Count("outbox"));
+
+            Request(service.BaseUrl + "complete?id=" + item.OutboxId, "POST", out HttpStatusCode completeStatus);
+            Assert.AreEqual(HttpStatusCode.OK, completeStatus);
+            Assert.AreEqual("acknowledged", Scalar("SELECT status FROM outbox WHERE outbox_id = $id;",
+                new System.Data.SQLite.SQLiteParameter("$id", item.OutboxId)));
+
+            AdminPost(service, "admin/api/pause?paused=0", out HttpStatusCode resumeStatus);
+            Assert.AreEqual(HttpStatusCode.OK, resumeStatus);
+            Assert.IsFalse(Engine.GetTipsPaused());
+            AdminPost(service, "admin/api/pause?paused=yes", out HttpStatusCode invalidStatus);
+            Assert.AreEqual(HttpStatusCode.BadRequest, invalidStatus);
+            Assert.IsFalse(Engine.GetTipsPaused());
+        }
+
+        [Test]
+        public void AdminUpdateApplyValidatesVersionSecurityAndMissingUpdaterWithoutLaunching()
+        {
+            int launches = 0;
+            UpdaterLauncher.ConfigureForTests(path => false, info =>
+            {
+                launches++;
+                return true;
+            });
+            LocalOverlayService service = Service();
+            service.Start();
+            const string validPath = "admin/api/update/apply?version=1.4.1";
+
+            Request(service.BaseUrl + validPath, "POST", out HttpStatusCode forbidden);
+            Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
+            Request(service.BaseUrl + validPath, "GET", out HttpStatusCode getStatus);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, getStatus);
+            Request(service.BaseUrl + validPath, "OPTIONS", out HttpStatusCode optionsStatus);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, optionsStatus);
+
+            string[] invalidVersions =
+            {
+                "", "1.4", "1.4.0.0", "v1.4.1", "1.4.-1", "1.4.+1", "1.4.1%20",
+                "1.4.1+meta", "01.4.1", "1.04.1", "1.4.2147483648", "1,0.4.1"
+            };
+            foreach (string version in invalidVersions)
+            {
+                AdminPost(service, "admin/api/update/apply?version=" + version, out HttpStatusCode status);
+                Assert.AreEqual(HttpStatusCode.BadRequest, status, version);
+            }
+            AdminPost(service, "admin/api/update/apply?version=1.4.0", out HttpStatusCode sameStatus);
+            Assert.AreEqual(HttpStatusCode.Conflict, sameStatus);
+            AdminPost(service, "admin/api/update/apply?version=1.3.999", out HttpStatusCode olderStatus);
+            Assert.AreEqual(HttpStatusCode.Conflict, olderStatus);
+            Assert.AreEqual(0, launches);
+
+            string missing = AdminPost(service, validPath, out HttpStatusCode missingStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, missingStatus);
+            StringAssert.Contains("\"error\":\"Updater is not installed.\"", missing);
+            Assert.IsFalse(missing.Contains("C:\\"));
+            Assert.AreEqual(0, launches);
+
+            UpdaterLauncher.ConfigureForTests(path => true, info => { throw new InvalidOperationException("sensitive detail"); });
+            string failed = AdminPost(service, validPath, out HttpStatusCode failedStatus);
+            Assert.AreEqual(HttpStatusCode.InternalServerError, failedStatus);
+            StringAssert.Contains("\"error\":\"Updater could not be started.\"", failed);
+            Assert.IsFalse(failed.Contains("sensitive detail"));
+            Assert.IsFalse(failed.Contains("C:\\"));
+        }
+
+        [Test]
+        public void AdminUpdateApplyLaunchesOnlyCanonicalUpdaterAndRejectsASecondApply()
+        {
+            int launches = 0;
+            ProcessStartInfo captured = null;
+            UpdaterLauncher.ConfigureForTests(path =>
+            {
+                Assert.AreEqual(UpdaterLauncher.UpdaterPath, path);
+                return true;
+            }, info =>
+            {
+                launches++;
+                captured = info;
+                return true;
+            });
+            LocalOverlayService service = Service();
+            service.Start();
+
+            string started = AdminPost(service, "admin/api/update/apply?version=1.4.1", out HttpStatusCode startedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, startedStatus);
+            Assert.AreEqual("{\"ok\":true,\"version\":\"1.4.1\"}", started);
+            Assert.AreEqual(1, launches);
+            Assert.AreEqual(@"C:\Streamer.bot\TipBot\updater\TipBotUpdater.exe", captured.FileName);
+            Assert.AreEqual(@"C:\Streamer.bot\TipBot\updater", captured.WorkingDirectory);
+            Assert.AreEqual("1.4.1", captured.Arguments);
+            Assert.IsFalse(captured.UseShellExecute);
+
+            AdminPost(service, "admin/api/update/apply?version=1.4.2", out HttpStatusCode secondStatus);
+            Assert.AreEqual(HttpStatusCode.Conflict, secondStatus);
+            Assert.AreEqual(1, launches);
+        }
+
+        [Test]
+        public void AdminDonationRateChangesFutureDonationsAndIsSecureAndIdempotent()
+        {
+            Chat();
+            LocalOverlayService service = Service();
+            service.Start();
+            const string path = "admin/api/donation-rate?paidTipsPerUnit=5&donationUnitRub=25";
+
+            Request(service.BaseUrl + path, "POST", out HttpStatusCode forbidden);
+            Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
+            Request(service.BaseUrl + path, "GET", out HttpStatusCode getStatus);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, getStatus);
+            Request(service.BaseUrl + path, "OPTIONS", out HttpStatusCode optionsStatus);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, optionsStatus);
+            Assert.AreEqual(3, Engine.GetDonationPricing().PaidTipsPerUnit);
+            Assert.AreEqual(50, Engine.GetDonationPricing().DonationUnitRub);
+
+            long ledgerBefore = Count("ledger");
+            long outboxBefore = Count("outbox");
+            string changed = AdminPost(service, path, out HttpStatusCode changedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, changedStatus);
+            Assert.AreEqual("{\"ok\":true,\"paidTipsPerUnit\":5,\"donationUnitRub\":25}", changed);
+            string repeated = AdminPost(service, path, out HttpStatusCode repeatedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, repeatedStatus);
+            Assert.AreEqual(changed, repeated);
+            Assert.AreEqual(ledgerBefore, Count("ledger"));
+            Assert.AreEqual(outboxBefore, Count("outbox"));
+            Assert.AreEqual(5, Engine.GetDonationPricing().PaidTipsPerUnit);
+            Assert.AreEqual(25, Engine.GetDonationPricing().DonationUnitRub);
+
+            DonationResult future = Donate("donation-rate-future", 99);
+            Assert.AreEqual(DonationOutcome.Credited, future.Outcome);
+            Assert.AreEqual(15, future.PaidTipsCredited);
+            Assert.AreEqual(18, Engine.GetBalances("100").PaidBalance);
+            string snapshot = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode snapshotStatus);
+            Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
+            StringAssert.Contains("\"donationPaidTotal\":\"15\",\"donationRevenueRub\":\"99.00\",\"paidTipsPerUnit\":5,\"donationUnitRub\":25", snapshot);
+        }
+
+        [Test]
+        public void AdminDonationRateRejectsInvalidIntegersWithoutPartialUpdates()
+        {
+            Engine.SetDonationPricing(7, 70);
+            LocalOverlayService service = Service();
+            service.Start();
+            long ledgerBefore = Count("ledger");
+            long outboxBefore = Count("outbox");
+            string[] invalidQueries =
+            {
+                "paidTipsPerUnit=0&donationUnitRub=50",
+                "paidTipsPerUnit=-1&donationUnitRub=50",
+                "paidTipsPerUnit=8&donationUnitRub=0",
+                "paidTipsPerUnit=8&donationUnitRub=-50",
+                "paidTipsPerUnit=1.5&donationUnitRub=50",
+                "paidTipsPerUnit=3&donationUnitRub=50.5",
+                "paidTipsPerUnit=1,000&donationUnitRub=50",
+                "paidTipsPerUnit=3&donationUnitRub=1,000",
+                "paidTipsPerUnit=2147483648&donationUnitRub=50",
+                "paidTipsPerUnit=3&donationUnitRub=2147483648"
+            };
+
+            foreach (string query in invalidQueries)
+            {
+                AdminPost(service, "admin/api/donation-rate?" + query, out HttpStatusCode status);
+                Assert.AreEqual(HttpStatusCode.BadRequest, status, query);
+                Assert.AreEqual(7, Engine.GetDonationPricing().PaidTipsPerUnit, query);
+                Assert.AreEqual(70, Engine.GetDonationPricing().DonationUnitRub, query);
+            }
+            Assert.AreEqual(ledgerBefore, Count("ledger"));
+            Assert.AreEqual(outboxBefore, Count("outbox"));
+        }
+
+        [Test]
+        public void AdminDonationTestIsIdempotentValidatedSecureAndExcludedOnlyFromStats()
+        {
+            Chat();
+            Donate("donation-real", 100);
+            Clock.UtcNow = Clock.UtcNow.AddSeconds(1);
+            Donate("donation-marked", 50);
+            LocalOverlayService service = Service();
+            service.Start();
+            long ledgerBefore = Count("ledger");
+            long outboxBefore = Count("outbox");
+            long paidBefore = Engine.GetBalances("100").PaidBalance;
+            Assert.AreEqual(12, paidBefore);
+
+            Request(service.BaseUrl + "admin/api/donation/test?id=donation-marked", "POST", out HttpStatusCode forbidden);
+            Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
+            AdminPost(service, "admin/api/donation/test?id=missing", out HttpStatusCode unknown);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknown);
+            string[] invalidPaths =
+            {
+                "admin/api/donation/test",
+                "admin/api/donation/test?id=",
+                "admin/api/donation/test?id=%20%20",
+                "admin/api/donation/test?id=" + new string('x', 201)
+            };
+            foreach (string path in invalidPaths)
+            {
+                AdminPost(service, path, out HttpStatusCode invalid);
+                Assert.AreEqual(HttpStatusCode.BadRequest, invalid, path);
+            }
+            Assert.AreEqual(0, Convert.ToInt32(Scalar("SELECT is_test FROM donations WHERE donation_id = 'donation-marked';")));
+
+            string marked = AdminPost(service, "admin/api/donation/test?id=donation-marked", out HttpStatusCode markedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, markedStatus);
+            Assert.AreEqual("{\"ok\":true,\"isTest\":true}", marked);
+            string duplicate = AdminPost(service, "admin/api/donation/test?id=donation-marked", out HttpStatusCode duplicateStatus);
+            Assert.AreEqual(HttpStatusCode.OK, duplicateStatus);
+            Assert.AreEqual(marked, duplicate);
+            Assert.AreEqual(paidBefore, Engine.GetBalances("100").PaidBalance);
+            Assert.AreEqual(ledgerBefore, Count("ledger"));
+            Assert.AreEqual(outboxBefore, Count("outbox"));
+            Assert.AreEqual(1, Convert.ToInt32(Scalar("SELECT is_test FROM donations WHERE donation_id = 'donation-marked';")));
+            Assert.AreEqual(0, Convert.ToInt32(Scalar("SELECT is_test FROM donations WHERE donation_id = 'donation-real';")));
+
+            string snapshot = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode snapshotStatus);
+            Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
+            StringAssert.Contains("\"donationId\":\"donation-marked\",\"donorName\":\"user100\",\"amountRub\":\"50\",\"createdUtc\":\"2026-01-01T20:00:01.0000000Z\",\"outcome\":\"Credited\",\"creditedPaid\":\"3\",\"isTest\":true", snapshot);
+            StringAssert.Contains("\"donationId\":\"donation-real\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"2026-01-01T20:00:00.0000000Z\",\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false", snapshot);
+            StringAssert.Contains("\"donationPaidTotal\":\"6\"", snapshot);
+        }
+
+        [Test]
+        public void AdminPaidSupportsPlusMinusDuplicateUnknownZeroAndStrictValidation()
+        {
+            Chat();
+            LocalOverlayService service = Service();
+            service.Start();
+            string plusId = Guid.NewGuid().ToString("D");
+
+            string plus = AdminPost(service, "admin/api/paid?userId=100&delta=1&requestId=" + plusId,
+                out HttpStatusCode plusStatus);
+            Assert.AreEqual(HttpStatusCode.OK, plusStatus);
+            plus = plus.Replace("\\/", "/");
+            StringAssert.Contains("\"duplicate\":false", plus);
+            StringAssert.Contains("\"twitchUserId\":\"100\",\"login\":\"user100\",\"displayName\":\"User100\"", plus);
+            StringAssert.Contains("\"freeBalance\":\"3\",\"paidBalance\":\"4\"", plus);
+            StringAssert.Contains("\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", plus);
+
+            string duplicate = AdminPost(service, "admin/api/paid?userId=100&delta=1&requestId=" + plusId,
+                out HttpStatusCode duplicateStatus);
+            Assert.AreEqual(HttpStatusCode.OK, duplicateStatus);
+            StringAssert.Contains("\"duplicate\":true", duplicate);
+            Assert.AreEqual(4, Engine.GetBalances("100").PaidBalance);
+
+            string minus = AdminPost(service, "admin/api/paid?userId=100&delta=-1&requestId=" + Guid.NewGuid().ToString("D"),
+                out HttpStatusCode minusStatus);
+            Assert.AreEqual(HttpStatusCode.OK, minusStatus);
+            StringAssert.Contains("\"paidBalance\":\"3\"", minus);
+            for (int i = 0; i < 3; i++)
+            {
+                AdminPost(service, "admin/api/paid?userId=100&delta=-1&requestId=" + Guid.NewGuid().ToString("D"),
+                    out HttpStatusCode spendStatus);
+                Assert.AreEqual(HttpStatusCode.OK, spendStatus);
+            }
+            AdminPost(service, "admin/api/paid?userId=100&delta=-1&requestId=" + Guid.NewGuid().ToString("D"),
+                out HttpStatusCode zeroStatus);
+            Assert.AreEqual(HttpStatusCode.Conflict, zeroStatus);
+            AdminPost(service, "admin/api/paid?userId=999&delta=1&requestId=" + Guid.NewGuid().ToString("D"),
+                out HttpStatusCode unknownStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknownStatus);
+
+            string[] invalid =
+            {
+                "userId=abc&delta=1&requestId=" + Guid.NewGuid().ToString("D"),
+                "userId=100&delta=0&requestId=" + Guid.NewGuid().ToString("D"),
+                "userId=100&delta=2&requestId=" + Guid.NewGuid().ToString("D"),
+                "userId=100&delta=1&requestId=not-a-guid"
+            };
+            foreach (string query in invalid)
+            {
+                AdminPost(service, "admin/api/paid?" + query, out HttpStatusCode invalidStatus);
+                Assert.AreEqual(HttpStatusCode.BadRequest, invalidStatus, query);
+            }
+            Assert.AreEqual(0, Engine.GetBalances("100").PaidBalance);
+            Assert.AreEqual(0, Count("outbox"));
+        }
+
+        [Test]
+        public void AdminPostRequiresCustomHeaderLoopbackHostAndSameOriginMetadata()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            const string path = "admin/api/pause?paused=1";
+
+            Request(service.BaseUrl + path, "POST", out HttpStatusCode missingHeader);
+            Assert.AreEqual(HttpStatusCode.Forbidden, missingHeader);
+            AdminPost(service, path, out HttpStatusCode wrongHeader, request => request.Headers["X-TipBot-Local"] = "0");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongHeader);
+            AdminPost(service, path, out HttpStatusCode wrongHost, request => request.Host = "127.0.0.1:1");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongHost);
+            AdminPost(service, path, out HttpStatusCode wrongOrigin,
+                request => request.Headers["Origin"] = "https://example.com");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongOrigin);
+            AdminPost(service, path, out HttpStatusCode wrongOriginPort,
+                request => request.Headers["Origin"] = "http://127.0.0.1:1");
+            Assert.AreEqual(HttpStatusCode.Forbidden, wrongOriginPort);
+            AdminPost(service, path, out HttpStatusCode crossSite,
+                request => request.Headers["Sec-Fetch-Site"] = "cross-site");
+            Assert.AreEqual(HttpStatusCode.Forbidden, crossSite);
+            Assert.IsFalse(Engine.GetTipsPaused());
+
+            string allowOrigin = "sentinel";
+            AdminPost(service, path, out HttpStatusCode validStatus, request =>
+            {
+                request.Headers["Origin"] = "http://127.0.0.1:" + service.Port;
+                request.Headers["Sec-Fetch-Site"] = "same-origin";
+            }, response => allowOrigin = response.Headers["Access-Control-Allow-Origin"]);
+            Assert.AreEqual(HttpStatusCode.OK, validStatus);
+            Assert.IsTrue(Engine.GetTipsPaused());
+            Assert.IsNull(allowOrigin);
+
+            Request(service.BaseUrl + "admin/api/pause?paused=0", "OPTIONS", out HttpStatusCode optionsStatus,
+                request => request.Headers["X-TipBot-Local"] = "1",
+                response => allowOrigin = response.Headers["Access-Control-Allow-Origin"]);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, optionsStatus);
+            Assert.IsNull(allowOrigin);
+            Assert.IsTrue(Engine.GetTipsPaused());
+        }
+
+        [Test]
+        public void AdminAvatarRefreshForcesResolverAndFailuresPreserveCacheAndFallback()
+        {
+            Chat("100");
+            Chat("200", login: "user200", displayName: "User200");
+            var calls = new List<string>();
+            LocalOverlayService service = Service((id, login) =>
+            {
+                calls.Add(id + ":" + login);
+                throw new InvalidOperationException("offline");
+            });
+            string cache = Path.Combine(_contentRoots.Last(), "assets", "avatars", "100.png");
+            byte[] original = { 0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6 };
+            File.WriteAllBytes(cache, original);
+            var modified = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(cache, modified);
+            service.Start();
+
+            AdminPost(service, "admin/api/avatar?userId=100", out HttpStatusCode cachedStatus);
+            Assert.AreEqual(HttpStatusCode.BadGateway, cachedStatus);
+            CollectionAssert.AreEqual(new[] { "100:user100" }, calls);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(cache));
+            Assert.AreEqual(modified, File.GetLastWriteTimeUtc(cache));
+
+            AdminPost(service, "admin/api/avatar?userId=200", out HttpStatusCode fallbackStatus);
+            Assert.AreEqual(HttpStatusCode.BadGateway, fallbackStatus);
+            CollectionAssert.AreEqual(new[] { "100:user100", "200:user200" }, calls);
+            AdminPost(service, "admin/api/avatar?userId=999", out HttpStatusCode unknownStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknownStatus);
+            AdminPost(service, "admin/api/avatar?userId=abc", out HttpStatusCode invalidStatus);
+            Assert.AreEqual(HttpStatusCode.BadRequest, invalidStatus);
+            Assert.AreEqual(2, calls.Count);
+
+            string snapshot = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode snapshotStatus);
+            Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
+            snapshot = snapshot.Replace("\\/", "/");
+            StringAssert.Contains("/assets/avatars/100.png?v=" + modified.Ticks, snapshot);
+            StringAssert.Contains("\"twitchUserId\":\"200\",\"login\":\"user200\",\"displayName\":\"User200\",\"freeBalance\":\"3\",\"paidBalance\":\"3\",\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", snapshot);
+        }
+
+        [Test]
+        public void AdminUnknownRoutesAndWrongMethodsAreRejected()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+
+            Request(service.BaseUrl + "admin/api/pause?paused=1", "GET", out HttpStatusCode pauseGet);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, pauseGet);
+            Request(service.BaseUrl + "admin/api/donation/test?id=x", "GET", out HttpStatusCode donationGet);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, donationGet);
+            AdminPost(service, "admin/api/snapshot", out HttpStatusCode snapshotPost);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, snapshotPost);
+            Request(service.BaseUrl + "admin/api/unknown", "GET", out HttpStatusCode unknownApi);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknownApi);
+            Request(service.BaseUrl + "admin/unknown", "GET", out HttpStatusCode unknownPage);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknownPage);
+            Request(service.BaseUrl + "admin/api/avatar?userId=100", "OPTIONS", out HttpStatusCode options);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, options);
+        }
+
+        [Test]
+        public void AvatarSessionRefreshesStaleCacheOncePerSessionAndKeepsOldFileOnFailure()
+        {
+            OutboxItem first = Claimed("avatar-session-first");
+            int calls = 0;
+            LocalOverlayService service = Service((id, login) =>
+            {
+                calls++;
+                throw new InvalidOperationException("offline");
+            });
+            string cache = Path.Combine(_contentRoots.Last(), "assets", "avatars", first.TwitchUserId + ".png");
+            byte[] original = { 0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5, 6 };
+            File.WriteAllBytes(cache, original);
+            var stale = Clock.UtcNow.AddMinutes(-1).UtcDateTime;
+            File.SetLastWriteTimeUtc(cache, stale);
+            AvatarSessionInfo firstSession = Engine.StartAvatarSession();
+
+            Assert.IsTrue(service.Enqueue(first, "RAKIYANA"));
+            Assert.AreEqual(1, calls, "An active session must refresh an existing stale cache.");
+            string expectedUrl = "/assets/avatars/100.png?v=" + stale.Ticks;
+            Assert.AreEqual(expectedUrl, service.GetQueueSnapshot().Active.Single().AvatarUrl);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(cache));
+
+            OutboxItem second = Claimed("avatar-session-second");
+            Assert.IsTrue(service.Enqueue(second, "RAKIYANA"));
+            Assert.AreEqual(1, calls, "A failed attempt must not be repeated for every tip in the same session.");
+            Assert.AreEqual(expectedUrl, service.GetQueueSnapshot().Active.Last().AvatarUrl);
+
+            Engine.EndAvatarSession();
+            Clock.UtcNow = Clock.UtcNow.AddSeconds(1);
+            AvatarSessionInfo secondSession = Engine.StartAvatarSession();
+            Assert.AreNotEqual(firstSession.SessionId, secondSession.SessionId);
+            OutboxItem third = Claimed("avatar-session-third");
+            Assert.IsTrue(service.Enqueue(third, "RAKIYANA"));
+            Assert.AreEqual(2, calls, "A new session must allow one new refresh attempt.");
+            Assert.AreEqual(expectedUrl, service.GetQueueSnapshot().Active.Last().AvatarUrl);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(cache));
+        }
+
+        [Test]
+        public void AvatarSessionFreshCacheSkipsResolverEvenAfterServiceRestart()
+        {
+            OutboxItem first = Claimed("avatar-session-fresh-first");
+            int calls = 0;
+            Func<string, string, string> resolver = (id, login) =>
+            {
+                calls++;
+                throw new AssertionException("A fresh session cache must not be refreshed.");
+            };
+            LocalOverlayService service = Service(resolver);
+            string root = _contentRoots.Last();
+            string cacheDirectory = Path.Combine(root, "assets", "avatars");
+            string cache = Path.Combine(cacheDirectory, first.TwitchUserId + ".png");
+            File.WriteAllBytes(cache, new byte[] { 0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0 });
+            AvatarSessionInfo session = Engine.StartAvatarSession();
+            File.SetLastWriteTimeUtc(cache, Clock.UtcNow.UtcDateTime);
+
+            Assert.IsTrue(service.Enqueue(first, "RAKIYANA"));
+            Assert.AreEqual(0, calls);
+            string expectedUrl = "/assets/avatars/100.png?v=" + Clock.UtcNow.UtcDateTime.Ticks;
+            Assert.AreEqual(expectedUrl, service.GetQueueSnapshot().Active.Single().AvatarUrl);
+            Assert.AreEqual(session.StartedUtc, Engine.GetAvatarSession().StartedUtc);
+            service.Dispose();
+
+            OutboxItem second = Claimed("avatar-session-fresh-second");
+            var restarted = new LocalOverlayService(Engine, root, cacheDirectory, resolver, 0);
+            _services.Add(restarted);
+            Assert.IsTrue(restarted.Enqueue(second, "RAKIYANA"));
+            Assert.AreEqual(0, calls, "Fresh mtime must skip resolution even though process-local attempt tracking is empty.");
+            Assert.AreEqual(expectedUrl, restarted.GetQueueSnapshot().Active.Single().AvatarUrl);
+        }
+
+        [Test]
+        public void AvatarFailureUsesFallbackAndCachedFileSkipsResolver()
+        {
+            OutboxItem first = Claimed("avatar-fallback");
+            LocalOverlayService fallback = Service((id, login) => { throw new InvalidOperationException("offline"); });
+            fallback.Enqueue(first, "RAKIYANA");
+            Assert.AreEqual("/assets/twitch-profile-icon.png", fallback.GetQueueSnapshot().Active.Single().AvatarUrl);
+
+            Clock.UtcNow = Clock.UtcNow.AddMinutes(2);
+            OutboxItem second = Engine.ClaimOutbox(new OutboxClaimRequest { Limit = 1 }).Items.Single();
+            LocalOverlayService cached = Service((id, login) => { throw new AssertionException("Resolver must not run for a cached avatar"); });
+            // Locate this service's isolated cache through its public avatar route contract.
+            string cache = Path.Combine(_contentRoots.Last(), "assets", "avatars", second.TwitchUserId + ".png");
+            File.WriteAllBytes(cache, new byte[] { 0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0, 0 });
+            cached.Enqueue(second, "RAKIYANA");
+            Assert.AreEqual("/assets/avatars/" + second.TwitchUserId + ".png?v=" + File.GetLastWriteTimeUtc(cache).Ticks,
+                cached.GetQueueSnapshot().Active.Single().AvatarUrl);
+        }
+
+        private static string AdminPost(LocalOverlayService service, string path, out HttpStatusCode status,
+            Action<HttpWebRequest> configure = null, Action<HttpWebResponse> inspect = null)
+        {
+            return Request(service.BaseUrl + path, "POST", out status, request =>
+            {
+                request.Headers["X-TipBot-Local"] = "1";
+                if (configure != null) configure(request);
+            }, inspect);
+        }
+
+        private static string Request(string url, string method, out HttpStatusCode status,
+            Action<HttpWebRequest> configure = null, Action<HttpWebResponse> inspect = null)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Method = method;
+            if (method == "POST") request.ContentLength = 0;
+            request.Timeout = 5000;
+            request.ReadWriteTimeout = 5000;
+            request.Proxy = null;
+            if (configure != null) configure(request);
+            try
+            {
+                using (var response = (HttpWebResponse)request.GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    status = response.StatusCode;
+                    if (inspect != null) inspect(response);
+                    return reader.ReadToEnd();
+                }
+            }
+            catch (WebException ex)
+            {
+                var response = ex.Response as HttpWebResponse;
+                if (response == null) throw;
+                using (response)
+                using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    status = response.StatusCode;
+                    if (inspect != null) inspect(response);
+                    return reader.ReadToEnd();
+                }
+            }
+        }
+    }
+}

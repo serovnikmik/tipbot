@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TipBot local overlay</title>
+<style>
+  @font-face {
+    font-family: Radiance;
+    src: url('/assets/fonts/radiance-light.otf') format('opentype');
+    font-style: normal;
+    font-weight: 300;
+    font-display: swap;
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+  body { font-family: Radiance, sans-serif; }
+  #viewport { position: fixed; inset: 0; overflow: hidden; }
+  #stage { position: absolute; left: 50%; top: 0; width: 620px; height: 804px;
+    transform-origin: top center; transform: translateX(-50%) scale(1); }
+  .tip { position: absolute; left: 0; width: 620px; height: 192px;
+    background: url('/assets/tip-frame-empty.png') no-repeat; transition: top 300ms ease;
+    will-change: transform, top; }
+  .tip.enter { animation: enter-right 650ms cubic-bezier(.16, 1, .3, 1) both; }
+  .tip.exit { animation: exit-right 850ms cubic-bezier(.55, 0, 1, .55) both; }
+  .avatar { position: absolute; top: 16px; width: 206px; height: 117px; object-fit: cover; }
+  .avatar.viewer { left: 17px; object-position: center 30%; }
+  .avatar.streamer { left: 398px; }
+  .name { position: absolute; top: 137px; width: 208px; height: 40px; padding: 0 5px;
+    overflow: hidden; white-space: nowrap; text-align: center; font-size: 25px; line-height: 36px;
+    font-weight: 300; text-shadow: 0 1px 2px #000; }
+  .name.viewer { left: 16px; }
+  .name.streamer { left: 397px; color: #FF4D4D; }
+  @keyframes enter-right { from { transform: translateX(110vw); } to { transform: translateX(0); } }
+  @keyframes exit-right { from { transform: translateX(0); } to { transform: translateX(110vw); } }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage"></div></div>
+<script>
+'use strict';
+(() => {
+  const stage = document.getElementById('stage');
+  const demo = new URLSearchParams(location.search).get('demo') === '1';
+  const records = new Map();
+  let latest = {active: [], pending: [], holdMilliseconds: 9000};
+  let polling = false;
+  let demoSequence = 0;
+  const demoItems = [];
+
+  function resize() {
+    const scale = Math.min(1, innerWidth / 620, innerHeight / 804);
+    stage.style.transform = `translateX(-50%) scale(${Math.max(.1, scale)})`;
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  function shortName(value) {
+    const characters = Array.from(String(value || ''));
+    return characters.slice(0, 11).join('') + (characters.length > 11 ? '...' : '');
+  }
+
+  function freeBottomSlot() {
+    const used = new Set();
+    for (const record of records.values()) {
+      if (record.state !== 'removed') used.add(record.slot);
+    }
+    for (let slot = 0; slot < 4; slot++) if (!used.has(slot)) return slot;
+    return -1;
+  }
+
+  function createAlert(data, slot) {
+    const element = document.createElement('div');
+    element.className = 'tip enter';
+    element.style.top = `${slot * 204}px`;
+
+    const viewer = document.createElement('img');
+    viewer.className = 'avatar viewer';
+    viewer.alt = '';
+    viewer.src = data.avatarUrl || '/assets/twitch-profile-icon.png';
+    viewer.addEventListener('error', () => {
+      if (!viewer.src.endsWith('/assets/twitch-profile-icon.png')) {
+        viewer.src = '/assets/twitch-profile-icon.png';
+      }
+    });
+    const streamer = document.createElement('img');
+    streamer.className = 'avatar streamer';
+    streamer.alt = '';
+    streamer.src = '/assets/rakiyana_avatar_icon.png';
+
+    const viewerName = document.createElement('div');
+    viewerName.className = 'name viewer';
+    viewerName.textContent = shortName(data.displayName);
+    if (/^#[0-9A-Fa-f]{6}$/.test(data.color || '')) viewerName.style.color = data.color;
+    const streamerName = document.createElement('div');
+    streamerName.className = 'name streamer';
+    streamerName.textContent = shortName(data.broadcasterName || 'RAKIYANA');
+
+    element.append(viewer, streamer, viewerName, streamerName);
+    stage.appendChild(element);
+    const record = {data, element, slot, state: 'entering', holdTimer: 0, retryTimer: 0};
+    records.set(data.id, record);
+
+    const sound = new Audio('/assets/Ui_coins.mp3');
+    sound.volume = .8;
+    sound.play().catch(() => {});
+    element.addEventListener('animationend', event => {
+      if (event.animationName === 'enter-right' && record.state === 'entering') {
+        element.classList.remove('enter');
+        record.state = 'holding';
+        record.holdTimer = setTimeout(() => startExit(record), latest.holdMilliseconds || 9000);
+      } else if (event.animationName === 'exit-right' && record.state === 'exiting') {
+        record.state = 'completing';
+        complete(record);
+      }
+    });
+  }
+
+  function startExit(record) {
+    if (record.state !== 'holding') return;
+    record.state = 'exiting';
+    record.element.classList.add('exit');
+  }
+
+  async function complete(record) {
+    let ok = false;
+    try {
+      if (demo) {
+        demoComplete(record.data.id);
+        ok = true;
+      } else {
+        const response = await fetch(`/complete?id=${encodeURIComponent(record.data.id)}`, {
+          method: 'POST', cache: 'no-store'
+        });
+        ok = response.ok;
+      }
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      // A lost connection must never acknowledge an outbox item. Retry completion only;
+      // the persisted claim lease remains the crash/reload recovery mechanism.
+      record.retryTimer = setTimeout(() => complete(record), 1000);
+      return;
+    }
+    const oldSlot = record.slot;
+    record.state = 'removed';
+    clearTimeout(record.holdTimer);
+    record.element.remove();
+    records.delete(record.data.id);
+    latest.active = latest.active.filter(item => item.id !== record.data.id);
+    for (const lower of records.values()) {
+      if (lower.slot > oldSlot) {
+        lower.slot--;
+        lower.element.style.top = `${lower.slot * 204}px`;
+      }
+    }
+    render();
+  }
+
+  function render() {
+    const activeIds = new Set(latest.active.map(item => item.id));
+    for (const record of Array.from(records.values())) {
+      if (!activeIds.has(record.data.id) && record.state !== 'completing') {
+        clearTimeout(record.holdTimer);
+        clearTimeout(record.retryTimer);
+        record.element.remove();
+        records.delete(record.data.id);
+      }
+    }
+    for (const data of latest.active) {
+      if (records.has(data.id)) continue;
+      const slot = freeBottomSlot();
+      if (slot >= 0) createAlert(data, slot);
+    }
+  }
+
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    try {
+      if (demo) {
+        latest = demoSnapshot();
+      } else {
+        const response = await fetch('/queue.json', {cache: 'no-store'});
+        if (!response.ok) return;
+        latest = await response.json();
+      }
+      if (!Array.isArray(latest.active) || !Array.isArray(latest.pending)) return;
+      render();
+    } catch (_) {
+      // Keep existing animations; never treat a polling failure as completion.
+    } finally {
+      polling = false;
+    }
+  }
+
+  const demoNames = ['Алина', 'VeryLongTwitchNickname', 'Руслан', 'Masha', 'Виктория', 'PixelFox', 'Никита', 'Luna'];
+  const demoColors = ['#7FFF00', '#00E5FF', '#FFD700', '#FF69B4', '#B794F6', '#FFA500', '#40E0D0', '#ADFF2F'];
+  function addDemoItem() {
+    const index = demoSequence++;
+    demoItems.push({
+      id: `demo-${index}`,
+      displayName: demoNames[index % demoNames.length],
+      broadcasterName: 'RAKIYANA',
+      color: demoColors[index % demoColors.length],
+      avatarUrl: '/assets/twitch-profile-icon.png'
+    });
+  }
+  function demoSnapshot() {
+    return {active: demoItems.slice(0, 4), pending: demoItems.slice(4), holdMilliseconds: 9000};
+  }
+  function demoComplete(id) {
+    const index = demoItems.findIndex(item => item.id === id);
+    if (index >= 0) demoItems.splice(index, 1);
+    addDemoItem();
+  }
+  if (demo) for (let i = 0; i < 7; i++) addDemoItem();
+  poll();
+  setInterval(poll, 500);
+})();
+</script>
+</body>
+</html>

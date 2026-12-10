@@ -1,0 +1,9 @@
+System.Data.SQLite is distributed under the Public Domain.
+
+The managed System.Data.SQLite.dll in this distribution comes from NuGet
+package System.Data.SQLite 2.0.4, whose package metadata declares:
+"Public Domain" and "ADO.NET Data Provider for SQLite".
+
+Project: https://system.data.sqlite.org/
+NuGet package: https://www.nuget.org/packages/System.Data.SQLite/2.0.4
+SQLite license/copyright: https://sqlite.org/copyright.html

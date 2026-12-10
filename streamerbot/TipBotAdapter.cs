@@ -1,0 +1,818 @@
+using System;
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+
+// Streamer.bot Execute C# Code name: TipBot Method Collection
+// Deliberately no TipBot/System.Data.SQLite compile-time references: this named
+// method collection owns the explicit load boundary inside its host AppDomain.
+public class CPHInline
+{
+    private const string RuntimeRoot = @"C:\Streamer.bot\TipBot";
+    private const string DatabasePath = RuntimeRoot + @"\data\tipbot.db";
+    private const string ConfigPath = RuntimeRoot + @"\config\settings.json";
+    private const string BackupDirectory = RuntimeRoot + @"\backups";
+    private const string ManagedSqlitePath = RuntimeRoot + @"\bin\System.Data.SQLite.dll";
+    private const string TipBotAssemblyPath = RuntimeRoot + @"\bin\TipBot.dll";
+    private const string NativeSqlitePath = RuntimeRoot + @"\bin\e_sqlite3.dll";
+    private const string AvatarCacheDirectory = RuntimeRoot + @"\data\avatars";
+    private const int OverlayPort = 18765;
+    private const int MaxOutboxAttempts = 5;
+    private const int MaxAdminGrantAmount = 1000000;
+
+    private static readonly object EngineLock = new object();
+    private static object _engine;
+    private static Type _engineType;
+    private static IntPtr _nativeSqlite;
+    private static object _overlayService;
+    private static string _streamerName = "RAKIYANA";
+    private static bool _lifecycleRegistered;
+
+    public void Dispose()
+    {
+        ShutdownOverlay();
+    }
+
+    public bool Execute()
+    {
+        CPH.LogError("TipBot Method Collection is not a standalone action. Call one of its named methods.");
+        return false;
+    }
+
+    public bool ProcessChatMessage()
+    {
+        try
+        {
+            string msgId, userId, login, displayName;
+            if (!TryReadChatIdentity(out msgId, out userId, out login, out displayName)) return false;
+            object engine = GetEngine();
+            object request = NewDto("TipBot.ChatMessageRequest",
+                new string[] { "EventId", "TwitchUserId", "Login", "DisplayName", "ChatColor", "IsLive" },
+                new object[] { msgId, userId, login, displayName, ReadChatColor(), IsObsStreaming() });
+            InvokeEngine(engine, "ProcessChatMessage", request);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            return LogFailure("chat message processing", ex);
+        }
+    }
+
+    public bool TipCommand()
+    {
+        CPH.SetArgument("tipBotResponse", "");
+        object engine;
+        object result;
+        string displayName = null;
+        try
+        {
+            string msgId, userId, login;
+            if (!TryReadChatIdentity(out msgId, out userId, out login, out displayName))
+            {
+                SendChat("Не удалось выполнить !tip: событие Twitch не содержит нужных данных.");
+                return false;
+            }
+
+            engine = GetEngine();
+            string chatColor = ReadChatColor();
+            object ensure = NewDto("TipBot.EnsureUserRequest",
+                new string[] { "TwitchUserId", "Login", "DisplayName", "ChatColor", "IsLive" },
+                new object[] { userId, login, displayName, chatColor, IsObsStreaming() });
+            InvokeEngine(engine, "EnsureUserAndDailyGrant", ensure);
+            object request = NewDto("TipBot.TipRequest",
+                new string[] { "EventId", "TwitchUserId", "ChatColor" }, new object[] { msgId, userId, chatColor });
+            result = InvokeEngine(engine, "ConsumeTip", request);
+        }
+        catch (Exception ex)
+        {
+            LogFailure("tip command", ex);
+            SendTipFailure(displayName);
+            return false;
+        }
+
+        string outcome = Get(result, "Outcome").ToString();
+        if (outcome == "Paused")
+        {
+            SendChat("@" + displayName + ": приём типов приостановлен.");
+            return true;
+        }
+        if (outcome == "NoBalance")
+        {
+            SendChat("@" + displayName + " Нет доступных типов. Ежедневные: "
+                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "; платные: "
+                + ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture) + ".");
+            return true;
+        }
+        if (outcome != "Success")
+        {
+            SendTipFailure(displayName);
+            return false;
+        }
+
+        // ConsumeTip has committed and closed its SQLite transaction before this network call.
+        if (!(bool)Get(result, "IsDuplicate") && Get(result, "OutboxId") != null)
+        {
+            try { DispatchPending(engine, 100); }
+            catch (Exception ex) { LogFailure("immediate outbox dispatch; retry remains persisted", ex); }
+        }
+        return true;
+    }
+
+    public bool BalanceCommand()
+    {
+        CPH.SetArgument("tipBotResponse", "");
+        string displayName = null;
+        try
+        {
+            string msgId, userId, login;
+            if (!TryReadChatIdentity(out msgId, out userId, out login, out displayName)) return false;
+            object engine = GetEngine();
+            object ensure = NewDto("TipBot.EnsureUserRequest",
+                new string[] { "TwitchUserId", "Login", "DisplayName", "IsLive" },
+                new object[] { userId, login, displayName, IsObsStreaming() });
+            InvokeEngine(engine, "EnsureUserAndDailyGrant", ensure);
+            object balance = InvokeEngine(engine, "GetBalances", userId);
+            if (!(bool)Get(balance, "Exists"))
+                throw new InvalidOperationException("User is missing immediately after EnsureUserAndDailyGrant.");
+            SendChat("@" + displayName + ": "
+                + ((long)Get(balance, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/3, дополнительных: "
+                + ((long)Get(balance, "PaidBalance")).ToString(CultureInfo.InvariantCulture));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogFailure("balance command", ex);
+            SendChat("Не удалось получить баланс типов. Попробуйте позже.");
+            return false;
+        }
+    }
+
+    public bool AdminGrantCommand()
+    {
+        CPH.SetArgument("tipBotResponse", "");
+        string displayName = null;
+        try
+        {
+            string msgId, userId, login;
+            if (!TryReadChatIdentity(out msgId, out userId, out login, out displayName))
+            {
+                SendChat("Не удалось выполнить !датьтипы: событие Twitch не содержит нужных данных.");
+                return false;
+            }
+
+            if (!HasAdminPermission(userId))
+            {
+                SendChat("Команда !датьтипы доступна только стримеру и модераторам.");
+                return false;
+            }
+
+            string targetName, amountToken;
+            if (!TryParseAdminGrantInput(out targetName, out amountToken))
+            {
+                SendAdminGrantUsage();
+                return false;
+            }
+            int amount;
+            if (!int.TryParse(amountToken, NumberStyles.None, CultureInfo.InvariantCulture, out amount)
+                || amount <= 0 || amount > MaxAdminGrantAmount)
+            {
+                SendAdminGrantUsage();
+                return false;
+            }
+            if (targetName[0] == '@') targetName = targetName.Substring(1);
+            if (string.IsNullOrWhiteSpace(targetName))
+            {
+                SendAdminGrantUsage();
+                return false;
+            }
+
+            object request = NewDto("TipBot.AdminGrantRequest",
+                new string[] { "EventId", "TargetName", "Amount" },
+                new object[] { msgId, targetName, amount });
+            object result = InvokeEngine(GetEngine(), "AdminGrant", request);
+            string outcome = Get(result, "Outcome").ToString();
+            if (outcome == "UnknownUser")
+            {
+                SendChat("Пользователь @" + targetName + " не найден в локальной базе TipBot. "
+                    + "Сначала он должен написать сообщение в чат; запись не создана автоматически.");
+                return true;
+            }
+            if (outcome == "AmbiguousUser")
+            {
+                SendChat("Имя @" + targetName + " неоднозначно в локальной базе TipBot; типы не начислены.");
+                return true;
+            }
+            if (outcome != "Success")
+                throw new InvalidOperationException("Unexpected admin grant outcome.");
+            if ((bool)Get(result, "IsDuplicate")) return true;
+
+            SendChat("@" + (string)Get(result, "TargetDisplayName") + ": начислено "
+                + ((int)Get(result, "Amount")).ToString(CultureInfo.InvariantCulture)
+                + " дополнительных типов. теперь "
+                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/3 + "
+                + ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture) + " типов");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogFailure("admin grant command", ex);
+            SendChat("Не удалось выполнить !датьтипы. Попробуйте позже.");
+            return false;
+        }
+    }
+
+    public bool ProcessDonation()
+    {
+        string donationId = null;
+        try
+        {
+            string createdAt, donorName, donationType, originalAmount, currency, convertedAmount;
+            if (!TryRequiredArg("daId", false, out donationId)
+                || !TryRequiredArg("daCreatedAt", true, out createdAt)
+                || !TryRequiredArg("daUsername", false, out donorName)
+                || !TryRequiredArg("daType", false, out donationType)
+                || !TryRequiredArg("daAmount", false, out originalAmount)
+                || !TryRequiredArg("daCurrency", false, out currency)
+                || !TryRequiredArg("daAmountConverted", false, out convertedAmount)) return false;
+
+            if (string.Equals(donationType, "audio", StringComparison.OrdinalIgnoreCase))
+            {
+                CPH.LogDebug("TipBot ignored an audio donation; only text donations can credit types.");
+                return true;
+            }
+            if (!string.Equals(donationType, "text", StringComparison.OrdinalIgnoreCase))
+            {
+                CPH.LogWarn("TipBot skipped donation " + donationId + ": unsupported daType.");
+                return false;
+            }
+
+            string message;
+            if (!TryRequiredArg("daMessage", true, out message)) return false;
+            decimal amountRub;
+            if (!TryParseConvertedAmount(convertedAmount, out amountRub))
+            {
+                CPH.LogWarn("TipBot skipped donation " + donationId
+                    + ": daAmountConverted is not a strict invariant decimal.");
+                return false;
+            }
+            if (amountRub < 0)
+            {
+                CPH.LogWarn("TipBot skipped donation " + donationId + ": negative converted amount.");
+                return false;
+            }
+
+            object engine = GetEngine();
+            object request = NewDto("TipBot.DonationRequest",
+                new string[] { "DonationAlertsId", "DonorName", "AmountRub", "Message", "CreatedUtc" },
+                new object[] { donationId, donorName, amountRub, message, createdAt });
+            InvokeEngine(engine, "ProcessDonation", request);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            return LogFailure("donation processing", ex);
+        }
+    }
+
+    public bool RetryOutbox()
+    {
+        try
+        {
+            object engine = GetEngine();
+            try { UpdateAvatarSession(engine); }
+            catch (Exception ex) { LogFailure("avatar stream-session detection", ex); }
+            DispatchPending(engine, 100);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            return LogFailure("scheduled outbox retry", ex);
+        }
+    }
+
+    public bool Startup()
+    {
+        object engine;
+        try { engine = GetEngine(); }
+        catch (Exception ex) { return LogFailure("startup initialization; check deployed DLLs and settings.json", ex); }
+
+        try
+        {
+            var bot = CPH.TwitchGetBot();
+            if (bot == null)
+                CPH.LogWarn("TipBot Twitch diagnostic: bot-ready=false; bot-only sends exit before Helix");
+            else
+                CPH.LogInfo("TipBot Twitch diagnostic: bot-ready=true; login=" + bot.UserLogin);
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn("TipBot Twitch diagnostic failed (" + ex.GetType().Name + ").");
+        }
+
+        try
+        {
+            object overlay = GetOverlayService(engine);
+            Invoke(overlay, "Start", new object[0]);
+            CPH.LogInfo("TipBot local overlay: " + Get(overlay, "BaseUrl") + "overlay");
+        }
+        catch (Exception ex) { return LogFailure("local overlay startup", ex); }
+
+        CPH.LogInfo("TipBot initialized from its fixed runtime root. Starting persisted outbox recovery.");
+        try { DispatchPending(engine, 100); }
+        catch (Exception ex) { LogFailure("startup outbox recovery; scheduled retry remains available", ex); }
+        return true;
+    }
+
+    public bool OnlineBackup()
+    {
+        try
+        {
+            object result = InvokeEngine(GetEngine(), "Backup", BackupDirectory, 10);
+            if (!(bool)Get(result, "IntegrityCheckPassed"))
+                throw new InvalidOperationException("Backup integrity check did not pass.");
+            CPH.LogInfo("TipBot online SQLite backup completed and passed integrity checks. Deleted old backups: "
+                + ((int)Get(result, "DeletedBackups")).ToString(CultureInfo.InvariantCulture) + ".");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            return LogFailure("online backup; check C:\\Streamer.bot\\TipBot\\backups and disk space", ex);
+        }
+    }
+
+    private static Type GetEngineType()
+    {
+        lock (EngineLock)
+        {
+            if (!_lifecycleRegistered)
+            {
+                AppDomain.CurrentDomain.DomainUnload += delegate { ShutdownOverlay(); };
+                AppDomain.CurrentDomain.ProcessExit += delegate { ShutdownOverlay(); };
+                _lifecycleRegistered = true;
+            }
+            if (_engineType != null) return _engineType;
+            EnsureNativeSqliteLoaded();
+            // The order is intentional: the managed SQLite provider must already be
+            // loadable before TipBot.dll is loaded in this named method's AppDomain.
+            Assembly.LoadFrom(ManagedSqlitePath);
+            Assembly tipBotAssembly = Assembly.LoadFrom(TipBotAssemblyPath);
+            _engineType = tipBotAssembly.GetType("TipBot.TipBotEngine", true);
+            return _engineType;
+        }
+    }
+
+    private static object GetEngine()
+    {
+        lock (EngineLock)
+        {
+            if (_engine != null) return _engine;
+            Type engineType = GetEngineType();
+            Directory.CreateDirectory(RuntimeRoot + @"\data");
+            Directory.CreateDirectory(BackupDirectory);
+            Type configurationType = engineType.Assembly.GetType("TipBot.TipBotConfiguration", true);
+            object settings = InvokeStatic(configurationType, "Load", ConfigPath);
+            _streamerName = (string)Get(settings, "StreamerName");
+            object engine = Activator.CreateInstance(engineType,
+                new object[] { DatabasePath, settings, null, null });
+            _engine = engine;
+            return _engine;
+        }
+    }
+
+    private static void EnsureNativeSqliteLoaded()
+    {
+        if (_nativeSqlite != IntPtr.Zero) return;
+        if (!File.Exists(NativeSqlitePath))
+            throw new FileNotFoundException("Deploy the native SQLite library to the TipBot bin directory.", NativeSqlitePath);
+        IntPtr handle = LoadLibrary(NativeSqlitePath);
+        if (handle == IntPtr.Zero)
+            throw new InvalidOperationException("LoadLibrary failed for e_sqlite3.dll; Win32 error "
+                + Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture) + ".");
+        _nativeSqlite = handle;
+    }
+
+    private static object NewDto(string fullTypeName, string[] propertyNames, object[] values)
+    {
+        if (propertyNames.Length != values.Length) throw new ArgumentException("DTO property/value count mismatch.");
+        Type type = GetEngineType().Assembly.GetType(fullTypeName, true);
+        object instance = Activator.CreateInstance(type);
+        for (int i = 0; i < propertyNames.Length; i++)
+        {
+            PropertyInfo property = type.GetProperty(propertyNames[i], BindingFlags.Public | BindingFlags.Instance);
+            if (property == null) throw new MissingMemberException(type.FullName, propertyNames[i]);
+            property.SetValue(instance, values[i], null);
+        }
+        return instance;
+    }
+
+    private static object InvokeEngine(object engine, string methodName, params object[] arguments)
+    {
+        return Invoke(engine, methodName, arguments);
+    }
+
+    private static object InvokeStatic(Type type, string methodName, params object[] arguments)
+    {
+        MethodInfo method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Static);
+        if (method == null) throw new MissingMethodException(type.FullName, methodName);
+        return InvokeUnwrapped(method, null, arguments);
+    }
+
+    private static object Invoke(object target, string methodName, object[] arguments)
+    {
+        Type type = target.GetType();
+        MethodInfo method = type.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
+        if (method == null) throw new MissingMethodException(type.FullName, methodName);
+        return InvokeUnwrapped(method, target, arguments);
+    }
+
+    private static object InvokeUnwrapped(MethodInfo method, object target, object[] arguments)
+    {
+        try { return method.Invoke(target, arguments); }
+        catch (TargetInvocationException ex)
+        {
+            if (ex.InnerException == null) throw;
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+    }
+
+    private static object Get(object instance, string propertyName)
+    {
+        PropertyInfo property = instance.GetType().GetProperty(propertyName,
+            BindingFlags.Public | BindingFlags.Instance);
+        if (property == null) throw new MissingMemberException(instance.GetType().FullName, propertyName);
+        return property.GetValue(instance, null);
+    }
+
+    private static bool TryParseConvertedAmount(string value, out decimal amount)
+    {
+        object[] arguments = new object[] { value, null };
+        bool parsed = (bool)InvokeStatic(GetEngineType(), "TryParseConvertedAmount", arguments);
+        amount = arguments[1] == null ? decimal.Zero : (decimal)arguments[1];
+        return parsed;
+    }
+
+    private void DispatchPending(object engine, int limit)
+    {
+        // Claim immediately before each send. A process crash therefore consumes
+        // an attempt only for the in-flight item, never for the rest of a batch.
+        for (int i = 0; i < limit; i++)
+        {
+            object request = NewDto("TipBot.OutboxClaimRequest",
+                new string[] { "Limit", "LeaseDuration" },
+                new object[] { 1, TimeSpan.FromMinutes(15) });
+            object batch = InvokeEngine(engine, "ClaimOutbox", request);
+            IList items = (IList)Get(batch, "Items");
+            if (items.Count == 0) break;
+            DispatchOne(engine, items[0]);
+        }
+    }
+
+    private void DispatchOne(object engine, object item)
+    {
+        object claimToken = Get(item, "ClaimToken");
+        long outboxId = (long)Get(item, "OutboxId");
+        if (claimToken == null)
+        {
+            CPH.LogError("TipBot outbox item " + outboxId.ToString(CultureInfo.InvariantCulture)
+                + " has no claim token; it was not enqueued.");
+            return;
+        }
+        if (!string.Equals((string)Get(item, "Kind"), "tip", StringComparison.Ordinal))
+        {
+            InvokeEngine(engine, "DeadLetterOutbox", outboxId, (Guid)claimToken, "Unsupported outbox kind.");
+            return;
+        }
+
+        try
+        {
+            object overlay = GetOverlayService(engine);
+            Invoke(overlay, "Start", new object[0]);
+            bool accepted = (bool)Invoke(overlay, "Enqueue", new object[] { item, _streamerName });
+            if (!accepted)
+            {
+                RetryOrDeadLetter(engine, item, "Local overlay rejected the claimed item.");
+                return;
+            }
+            // Deliberately no AckOutbox here. LocalOverlayService retains the original
+            // claim token and acknowledges only browser /complete after the exit animation.
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn("TipBot local overlay enqueue failed with " + ex.GetType().Name
+                + "; the persisted item will be retried without logging request data.");
+            RetryOrDeadLetter(engine, item, "Local overlay enqueue threw an exception.");
+        }
+    }
+
+    private object GetOverlayService(object engine)
+    {
+        lock (EngineLock)
+        {
+            if (_overlayService != null) return _overlayService;
+            Type type = GetEngineType().Assembly.GetType("TipBot.LocalOverlayService", true);
+            Func<string, string, string> resolver = ResolveAvatarUrl;
+            _overlayService = Activator.CreateInstance(type,
+                new object[] { engine, RuntimeRoot, AvatarCacheDirectory, resolver, OverlayPort });
+            return _overlayService;
+        }
+    }
+
+    private static void ShutdownOverlay()
+    {
+        lock (EngineLock)
+        {
+            if (_overlayService == null) return;
+            try { Invoke(_overlayService, "Dispose", new object[0]); }
+            catch { }
+            _overlayService = null;
+        }
+    }
+
+    private string ResolveAvatarUrl(string userId, string login)
+    {
+        try
+        {
+            var info = CPH.TwitchGetExtendedUserInfoById(userId);
+            if (info != null && !string.IsNullOrWhiteSpace(info.ProfileImageUrl)) return info.ProfileImageUrl;
+        }
+        catch (Exception ex)
+        {
+            CPH.LogWarn("TipBot avatar ID lookup failed (" + ex.GetType().Name + "); trying login fallback.");
+        }
+        if (!string.IsNullOrWhiteSpace(login))
+        {
+            try
+            {
+                var info = CPH.TwitchGetExtendedUserInfoByLogin(login);
+                if (info != null && !string.IsNullOrWhiteSpace(info.ProfileImageUrl)) return info.ProfileImageUrl;
+            }
+            catch (Exception ex)
+            {
+                CPH.LogWarn("TipBot avatar login lookup failed (" + ex.GetType().Name + "); using the local fallback icon.");
+            }
+        }
+        return null;
+    }
+
+    private void RetryOrDeadLetter(object engine, object item, string error)
+    {
+        Guid token = (Guid)Get(item, "ClaimToken");
+        long outboxId = (long)Get(item, "OutboxId");
+        int attempts = (int)Get(item, "Attempts");
+        object operation;
+        if (attempts >= MaxOutboxAttempts)
+        {
+            operation = InvokeEngine(engine, "DeadLetterOutbox", outboxId, token, error);
+            CPH.LogError("TipBot dead-lettered outbox item " + outboxId.ToString(CultureInfo.InvariantCulture)
+                + " after " + attempts.ToString(CultureInfo.InvariantCulture)
+                + " failed attempts. Check local overlay startup/assets and loopback availability.");
+        }
+        else
+        {
+            double seconds = Math.Min(300, 30 * Math.Pow(2, attempts - 1));
+            operation = InvokeEngine(engine, "RetryOutbox", outboxId, token, error, TimeSpan.FromSeconds(seconds));
+            CPH.LogWarn("TipBot scheduled outbox item " + outboxId.ToString(CultureInfo.InvariantCulture)
+                + " for retry " + attempts.ToString(CultureInfo.InvariantCulture) + "/"
+                + MaxOutboxAttempts.ToString(CultureInfo.InvariantCulture) + ".");
+        }
+        if (!(bool)Get(operation, "Success"))
+            CPH.LogError("TipBot outbox retry/dead-letter update failed: " + Get(operation, "Status") + ".");
+    }
+
+    private static string StableExternalId(object item)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("tip\0" + (string)Get(item, "EventKey")));
+            return "tip-" + BitConverter.ToString(hash, 0, 14).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    private string ReadChatColor()
+    {
+        object raw;
+        if (!TryGetRawArg("color", out raw)) return null;
+        string value = raw as string;
+        if (value == null) return null;
+        value = value.Trim();
+        if (value.Length != 7 || value[0] != '#') return null;
+        for (int i = 1; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                return null;
+        }
+        return value.ToUpperInvariant();
+    }
+
+    private bool TryReadChatIdentity(out string msgId, out string userId, out string login, out string displayName)
+    {
+        msgId = userId = login = displayName = null;
+        if (!TryRequiredArg("msgId", false, out msgId)
+            || !TryRequiredArg("userId", false, out userId)
+            || !TryRequiredArg("userName", false, out login)
+            || !TryRequiredArg("user", false, out displayName)) return false;
+        msgId = msgId.Trim();
+        userId = userId.Trim();
+        login = login.Trim();
+        displayName = displayName.Trim();
+        return true;
+    }
+
+    private bool TryRequiredArg(string name, bool allowEmpty, out string value)
+    {
+        if (!CPH.TryGetArg<string>(name, out value) || (!allowEmpty && string.IsNullOrWhiteSpace(value)))
+        {
+            CPH.LogWarn("TipBot event is missing required argument '" + name + "'.");
+            return false;
+        }
+        return true;
+    }
+
+    private void UpdateAvatarSession(object engine)
+    {
+        bool streaming;
+        try { streaming = CPH.ObsIsStreaming(0); }
+        catch { return; } // An OBS read failure must not reset the persisted session.
+
+        object session = InvokeEngine(engine, "GetAvatarSession", new object[0]);
+        bool active = (bool)Get(session, "Active");
+        if (streaming && !active) InvokeEngine(engine, "StartAvatarSession", new object[0]);
+        else if (!streaming && active) InvokeEngine(engine, "EndAvatarSession", new object[0]);
+    }
+
+    private bool IsObsStreaming()
+    {
+        try { return CPH.ObsIsStreaming(0); }
+        catch (Exception ex)
+        {
+            CPH.LogWarn("TipBot could not read OBS streaming status (" + ex.GetType().Name
+                + "); treating this event as offline. Check OBS connection 0.");
+            return false;
+        }
+    }
+
+    private bool HasAdminPermission(string userId)
+    {
+        int role;
+        bool hasRole = TryReadRole(out role);
+        bool isBroadcaster = IsTrueArg("isBroadcaster")
+            || (hasRole && role == 4) || IsMatchingBroadcaster(userId);
+        bool isModerator = IsTrueArg("isModerator") || (hasRole && role == 3);
+        if (isBroadcaster || isModerator) return true;
+
+        // Diagnostic shapes only: never log IDs, names, message text, or raw argument values.
+        CPH.LogWarn("TipBot admin grant denied; "
+            + "role=" + ArgShape("role") + ",normalized="
+            + (hasRole ? role.ToString(CultureInfo.InvariantCulture) : "invalid")
+            + "; isBroadcaster=" + ArgShape("isBroadcaster")
+            + "; isModerator=" + ArgShape("isModerator")
+            + "; userId=" + ArgShape("userId")
+            + "; broadcastUserId=" + ArgShape("broadcastUserId") + ".");
+        return false;
+    }
+
+    private bool TryReadRole(out int role)
+    {
+        object value;
+        if (!TryGetRawArg("role", out value) || value == null)
+        {
+            role = 0;
+            return false;
+        }
+        if (value is int)
+        {
+            role = (int)value;
+            return true;
+        }
+        string text = value as string;
+        role = 0;
+        return text != null && int.TryParse(text.Trim(), NumberStyles.None,
+            CultureInfo.InvariantCulture, out role);
+    }
+
+    private bool IsTrueArg(string name)
+    {
+        object value;
+        if (!TryGetRawArg(name, out value) || value == null) return false;
+        if (value is bool) return (bool)value;
+        string text = value as string;
+        bool parsed;
+        return text != null && bool.TryParse(text.Trim(), out parsed) && parsed;
+    }
+
+    private bool IsMatchingBroadcaster(string userId)
+    {
+        object value;
+        if (!TryGetRawArg("broadcastUserId", out value)) return false;
+        string broadcastUserId = value as string;
+        return !string.IsNullOrWhiteSpace(userId) && !string.IsNullOrWhiteSpace(broadcastUserId)
+            && string.Equals(userId.Trim(), broadcastUserId.Trim(), StringComparison.Ordinal);
+    }
+
+    private bool TryGetRawArg(string name, out object value)
+    {
+        value = null;
+        return args != null && args.TryGetValue(name, out value);
+    }
+
+    private string ArgShape(string name)
+    {
+        object value;
+        if (!TryGetRawArg(name, out value)) return "missing";
+        return value == null ? "present/null" : "present/" + value.GetType().Name;
+    }
+
+    private bool TryParseAdminGrantInput(out string targetName, out string amountToken)
+    {
+        targetName = amountToken = null;
+        string fullMessage;
+        string[] tokens;
+        if (CPH.TryGetArg<string>("message", out fullMessage) && !string.IsNullOrWhiteSpace(fullMessage))
+        {
+            tokens = fullMessage.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length != 3
+                || !string.Equals(tokens[0], "!датьтипы", StringComparison.OrdinalIgnoreCase)) return false;
+            targetName = tokens[1];
+            amountToken = tokens[2];
+            return true;
+        }
+
+        string rawInput;
+        if (!CPH.TryGetArg<string>("rawInput", out rawInput) || string.IsNullOrWhiteSpace(rawInput))
+        {
+            CPH.LogWarn("TipBot admin grant event is missing documented rawInput/message arguments.");
+            return false;
+        }
+        // Depending on the host path, rawInput can be Start-adjusted or the full command.
+        tokens = rawInput.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        int offset;
+        if (tokens.Length == 2)
+            offset = 0;
+        else if (tokens.Length == 3
+                 && string.Equals(tokens[0], "!датьтипы", StringComparison.OrdinalIgnoreCase))
+            offset = 1;
+        else
+            return false;
+        targetName = tokens[offset];
+        amountToken = tokens[offset + 1];
+        return true;
+    }
+
+    private void SendAdminGrantUsage()
+    {
+        SendChat("Использование: !датьтипы имя_пользователя x; x — целое число от 1 до 1000000.");
+    }
+
+    private void SendTipFailure(string displayName)
+    {
+        SendChat((string.IsNullOrWhiteSpace(displayName) ? "" : "@" + displayName + " ")
+            + "Не удалось выполнить !tip. Попробуйте позже.");
+    }
+
+    private void SendChat(string message)
+    {
+        try
+        {
+            var bot = CPH.TwitchGetBot();
+            if (bot == null)
+                CPH.LogInfo("TipBot response diagnostic: bot-ready=false");
+            else
+                CPH.LogInfo("TipBot response diagnostic: bot-ready=true; login=" + bot.UserLogin);
+        }
+        catch (Exception ex)
+        {
+            CPH.LogInfo("TipBot response diagnostic: bot-ready=false; diagnostic=" + ex.GetType().Name);
+        }
+        try
+        {
+            var broadcaster = CPH.TwitchGetBroadcaster();
+            if (broadcaster == null)
+                CPH.LogInfo("TipBot response diagnostic: broadcaster-ready=false");
+            else
+                CPH.LogInfo("TipBot response diagnostic: broadcaster-ready=true; login=" + broadcaster.UserLogin);
+        }
+        catch (Exception ex)
+        {
+            CPH.LogInfo("TipBot response diagnostic: broadcaster-ready=false; diagnostic=" + ex.GetType().Name);
+        }
+        CPH.SetArgument("tipBotResponse", message);
+    }
+
+    private bool LogFailure(string operation, Exception ex)
+    {
+        while (ex is TargetInvocationException && ex.InnerException != null) ex = ex.InnerException;
+        CPH.LogError("TipBot " + operation + " failed (" + ex.GetType().Name
+            + "). Check host deployment/configuration; sensitive event data was not logged.");
+        return false;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadLibrary(string lpFileName);
+}

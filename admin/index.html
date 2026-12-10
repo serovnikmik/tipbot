@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TipBot — панель управления</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0f16;
+  --panel: #111923;
+  --line: #263442;
+  --text: #eef4fa;
+  --muted: #8e9dad;
+  --accent: #9df45b;
+  --accent2: #c1ff8c;
+  --danger: #ff7a83;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at 12% -10%, #1c3244 0, transparent 38%),
+    radial-gradient(circle at 95% 110%, #23331b 0, transparent 34%), var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .5; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.app {
+  width: min(1280px, calc(100% - 64px));
+  margin: 32px auto;
+  overflow: hidden;
+  background: rgba(17, 25, 35, .96);
+  border: 1px solid #293745;
+  border-radius: 22px;
+  box-shadow: 0 26px 80px #0008;
+}
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 24px 14px; }
+.brand { display: flex; align-items: center; gap: 11px; }
+.logo {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, var(--accent2), #69be3d);
+  color: #15210e;
+  font-size: 25px;
+  font-weight: 900;
+  box-shadow: 0 8px 25px #9df45b25;
+}
+.brand h1 { margin: 0 0 2px; font-size: 20px; letter-spacing: .2px; }
+.brand small { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+.update-button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid #33424f; border-radius: 10px; background: #111b25; color: #7f8e9b; }
+.update-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.update-button.available { border-color: #78a852; background: #28431f; color: var(--accent2); box-shadow: 0 5px 18px #9df45b20; }
+.update-button.available:hover { background: #34562a; }
+.switch-area { display: flex; align-items: center; gap: 11px; padding: 8px 10px 8px 13px; background: #0c141d; border: 1px solid var(--line); border-radius: 12px; }
+.switch-text { text-align: right; }
+.switch-title { font-size: 13px; font-weight: 650; }
+.switch-sub { margin-top: 2px; color: var(--accent); font-size: 11px; }
+.switch-sub.off { color: #a8b3bd; }
+.switch { position: relative; width: 48px; height: 27px; padding: 0; border: 0; border-radius: 20px; background: var(--accent); transition: .2s; }
+.switch::after { content: ""; position: absolute; top: 4px; right: 4px; width: 19px; height: 19px; border-radius: 50%; background: #15210e; transition: .2s; }
+.switch.off { background: #46515d; }
+.switch.off::after { right: 25px; background: #d5dde5; }
+.tabs { display: flex; gap: 3px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.tab { display: flex; align-items: center; gap: 6px; padding: 10px 10px 11px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+.tab .icon { font-size: 14px; }
+.content { min-height: 520px; padding: 18px 24px 22px; }
+.page { display: none; }
+.page.active { display: block; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+.page-head h2 { margin: 0 0 4px; font-size: 20px; }
+.page-head p { margin: 0; color: var(--muted); font-size: 12px; }
+.search { width: 240px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; outline: none; background: #0c141d; color: var(--text); }
+.search:focus { border-color: #668554; }
+.table { overflow: hidden; border: 1px solid var(--line); border-radius: 15px; }
+.table-head, .user { display: grid; grid-template-columns: minmax(330px, 1.8fr) minmax(140px, .75fr) minmax(170px, 1fr); align-items: center; column-gap: 16px; padding: 0 16px; }
+.table-head { height: 38px; background: #0d151e; color: #8393a3; font-size: 10px; font-weight: 700; letter-spacing: 1.15px; }
+.user { min-height: 60px; border-top: 1px solid #24313e; background: var(--panel); }
+.user:hover { background: #15212c; }
+.identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar-wrap { position: relative; flex: none; }
+.avatar-open { display: block; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: #27323d; }
+.avatar { display: block; width: 40px; height: 40px; border: 1px solid #3b4b59; border-radius: 10px; object-fit: cover; background: #27323d; }
+.avatar-open:not(:disabled) { cursor: zoom-in; }
+.refresh { position: absolute; right: -6px; bottom: -5px; display: grid; place-items: center; width: 21px; height: 21px; padding: 0; border: 1px solid #3a4b59; border-radius: 7px; background: #182530; color: #b7c6d3; font-size: 12px; line-height: 1; }
+.refresh:hover:not(:disabled) { color: var(--accent); border-color: #69834f; }
+.who { min-width: 0; }
+.nick { overflow: hidden; font-size: 14px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
+.login { margin-top: 2px; color: var(--muted); font-size: 11px; }
+.daily { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-width: 60px; padding: 5px 10px; border: 1px solid #2c3b47; border-radius: 8px; background: #0c151d; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.daily span { margin-left: 2px; color: #778797; font-weight: 400; }
+.stepper { display: inline-grid; grid-template-columns: 32px 7ch 32px; align-items: center; justify-self: start; width: max-content; overflow: hidden; border: 1px solid #33424f; border-radius: 9px; background: #0c141c; }
+.stepper button { height: 30px; padding: 0; border: 0; background: #17232e; color: #c0ccd6; font-size: 18px; }
+.stepper button:hover:not(:disabled) { background: #243441; color: #fff; }
+.stepper button.minus:hover:not(:disabled) { color: var(--danger); }
+.stepper button.plus:hover:not(:disabled) { color: var(--accent); }
+.stepper strong { text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.hint { margin: 10px 3px 0; color: #738595; font-size: 11px; }
+.badge { display: inline-block; margin-left: 8px; padding: 4px 7px; border: 1px solid #2d3c49; border-radius: 7px; background: #17232d; color: #9fb0bf; font-size: 10px; }
+.empty { padding: 34px 20px; border-top: 1px solid #24313e; color: var(--muted); text-align: center; font-size: 13px; }
+</style>
+<style>
+.queue-list { overflow: hidden; border: 1px solid var(--line); border-radius: 15px; }
+.queue-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 13px 15px; border-top: 1px solid #24313e; background: var(--panel); }
+.queue-item:first-child { border-top: 0; }
+.queue-name { overflow: hidden; font-size: 14px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.queue-time { color: #a9b7c4; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.stats-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 270px; padding: 22px 14px; border: 1px solid #35492c; border-radius: 17px; background: radial-gradient(circle at 50% 0, #2c4420 0, transparent 57%), #101a15; text-align: center; }
+.coin { display: grid; place-items: center; width: 54px; height: 54px; margin-bottom: 15px; border-radius: 17px; background: linear-gradient(145deg, #d0ffa9, #79c64b); box-shadow: 0 12px 40px #9df45b2b; color: #223614; font-size: 28px; }
+.stats-label { color: #b2c2aa; font-size: 12px; letter-spacing: .8px; text-transform: uppercase; }
+.stats-value { margin: 8px 0 10px; color: #f0ffe4; font-size: 64px; font-weight: 750; line-height: 1.05; letter-spacing: -3px; }
+.stats-money { font-size: 48px; letter-spacing: -2px; overflow-wrap: anywhere; }
+.stats-caption { color: #8fa285; font-size: 12px; }
+.stats-note { margin-top: 12px; color: #738595; font-size: 11px; text-align: center; }
+.settings-card { max-width: 600px; padding: 20px; border: 1px solid var(--line); border-radius: 15px; background: #0d151e; }
+.rate-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.rate-field { display: grid; gap: 7px; min-width: 0; color: #b7c5d1; font-size: 12px; }
+.rate-input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #33424f; border-radius: 9px; outline: none; background: #111d27; color: var(--text); font-variant-numeric: tabular-nums; }
+.rate-input:focus { border-color: #668554; }
+.primary-button { margin-top: 16px; padding: 9px 16px; border: 1px solid #78a852; border-radius: 9px; background: #28431f; color: #e4ffd2; font-size: 13px; font-weight: 650; }
+.primary-button:hover:not(:disabled) { background: #34562a; }
+.settings-hint { margin: 12px 0 0; color: var(--muted); font-size: 11px; }
+.modal { position: fixed; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center; background: #020609d9; backdrop-filter: blur(8px); }
+.modal.open { display: flex; }
+.modal-card { position: relative; width: min(480px, 85vw); padding: 24px; border: 1px solid #3a4a58; border-radius: 20px; background: #121d27; box-shadow: 0 25px 80px #000; }
+.modal-card img { display: block; width: 100%; max-height: 55vh; border-radius: 13px; object-fit: contain; background: #0a1118; }
+.modal-name { margin: 16px 0 0; font-size: 16px; font-weight: 650; text-align: center; }
+.close { position: absolute; top: 10px; right: 12px; z-index: 1; border: 0; background: none; color: #9babb8; font-size: 25px; }
+.toast { position: fixed; left: 50%; bottom: 26px; z-index: 10; max-width: min(560px, calc(100vw - 32px)); padding: 11px 17px; border: 1px solid #4c6a40; border-radius: 11px; background: #203025; color: #dff4d3; font-size: 12px; opacity: 0; pointer-events: none; transform: translate(-50%, 15px); transition: .2s; }
+.toast.error { border-color: #79444b; background: #362126; color: #ffd9dc; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.donation-list { overflow: hidden; border: 1px solid var(--line); border-radius: 15px; }
+.donation-item { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .8fr) minmax(0, .75fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 12px; border-top: 1px solid #24313e; background: var(--panel); }
+.donation-item > * { min-width: 0; }
+.donation-item:first-child { border-top: 0; }
+.donation-donor { overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.donation-amount { color: #e4edf5; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.donation-outcome { color: #a9b7c4; font-size: 12px; overflow-wrap: anywhere; }
+.credited-paid { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.test-action { justify-self: end; }
+.test-button { padding: 5px 8px; border: 1px solid #4c6a40; border-radius: 7px; background: #17251b; color: #c7e9b5; font-size: 11px; }
+.test-button:hover:not(:disabled) { border-color: #789d62; color: #e6ffd8; }
+.test-badge { display: inline-block; padding: 5px 8px; border: 1px solid #4c6a40; border-radius: 7px; background: #14281b; color: #9de388; font-size: 10px; white-space: nowrap; }
+@media (max-width: 800px) {
+  .app { width: calc(100% - 24px); margin: 12px auto; }
+  .top, .content { padding-right: 18px; padding-left: 18px; }
+  .tabs { gap: 2px; padding: 0 6px; }
+  .tab { gap: 5px; padding: 9px 7px 10px; font-size: 12px; }
+  .page-head { align-items: stretch; flex-direction: column; }
+  .search { width: 100%; }
+  .table { overflow-x: auto; }
+  .table-head, .user { grid-template-columns: minmax(210px, 1.4fr) 80px 160px; min-width: 510px; padding-right: 12px; padding-left: 12px; column-gap: 8px; }
+  .switch-sub { display: none; }
+}
+@media (max-width: 600px) {
+  .stats-grid, .rate-fields { grid-template-columns: minmax(0, 1fr); }
+  .tab .icon { display: none; }
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="brand"><div class="logo">T</div><div><h1>TipBot</h1><small id="versionLabel">v—</small></div></div>
+    <div class="top-actions">
+      <button class="update-button" id="updateButton" type="button" aria-label="Проверка обновлений…" title="Проверка обновлений…" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 15v4h14v-4"/></svg>
+      </button>
+      <div class="switch-area">
+        <div class="switch-text"><div class="switch-title" id="switchTitle">Загрузка…</div><div class="switch-sub" id="switchSub">получение состояния</div></div>
+        <button class="switch off" id="toggle" type="button" aria-label="Включить или выключить типы" aria-pressed="false" disabled></button>
+      </div>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="Разделы панели">
+    <button class="tab active" type="button" data-page="users"><span class="icon">♙</span>Пользователи</button>
+    <button class="tab" type="button" data-page="recent"><span class="icon">≡</span>Типы</button>
+    <button class="tab" type="button" data-page="donations"><span class="icon">◆</span>Донаты</button>
+    <button class="tab" type="button" data-page="stats"><span class="icon">▥</span>Статистика</button>
+    <button class="tab" type="button" data-page="settings"><span class="icon">⚙</span>Цена</button>
+  </nav>
+  <div class="content">
+    <section class="page active" id="users">
+      <div class="page-head">
+        <div><h2>Пользователи <span class="badge" id="userCount">0</span></h2><p>Балансы и кэшированные аватарки зрителей</p></div>
+        <input class="search" id="search" type="search" placeholder="Найти пользователя…" aria-label="Найти пользователя" autocomplete="off">
+      </div>
+      <div class="table">
+        <div class="table-head"><div>ПОЛЬЗОВАТЕЛЬ</div><div>ЕЖЕДНЕВНЫЕ</div><div>ДОПОЛНИТЕЛЬНЫЕ</div></div>
+        <div id="userRows"></div>
+      </div>
+      <div class="hint">− / + изменяют только дополнительные типы · Нажмите на аватарку, чтобы увеличить · ↻ обновляет кэш</div>
+    </section>
+    <section class="page" id="recent">
+      <div class="page-head"><div><h2>Очередь типов</h2><p>Последние типы: ник и локальное время активации</p></div></div>
+      <div class="queue-list" id="recentRows"></div>
+    </section>
+    <section class="page" id="donations">
+      <div class="page-head"><div><h2>Очередь донатов</h2><p>Донаты, суммы и результаты начисления дополнительных типов</p></div></div>
+      <div class="donation-list" id="donationRows"></div>
+    </section>
+    <section class="page" id="stats">
+      <div class="page-head"><div><h2>Статистика</h2><p>Начисления дополнительных типов</p></div></div>
+      <div class="stats-grid">
+        <div class="stats-hero"><div class="coin">◆</div><div class="stats-label">Получено с донатов</div><div class="stats-value" id="donationTotal">—</div><div class="stats-caption">дополнительных типов за всё время</div></div>
+        <div class="stats-hero"><div class="coin">₽</div><div class="stats-label">Заработано с донатных типов</div><div class="stats-value stats-money" id="donationRevenue">—</div><div class="stats-caption">сумма донатов, принёсших дополнительные типы</div></div>
+      </div>
+      <div class="stats-note">Сюда входят только начисления за донаты, без ручной выдачи и ежедневных типов</div>
+    </section>
+    <section class="page" id="settings">
+      <div class="page-head"><div><h2>Цена донатных типов</h2><p>Сколько дополнительных типов начисляется за каждую единицу доната</p></div></div>
+      <form class="settings-card" id="rateForm">
+        <div class="rate-fields">
+          <label class="rate-field" for="paidTipsPerUnit">X типов<input class="rate-input" id="paidTipsPerUnit" type="number" min="1" step="1" inputmode="numeric" value="3" required></label>
+          <label class="rate-field" for="donationUnitRub">Y рублей<input class="rate-input" id="donationUnitRub" type="number" min="1" step="1" inputmode="numeric" value="50" required></label>
+        </div>
+        <button class="primary-button" id="saveRate" type="submit">Сохранить</button>
+        <p class="settings-hint">За каждые целые Y рублей доната начисляется X дополнительных типов.</p>
+      </form>
+    </section>
+  </div>
+</main>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalName">
+  <div class="modal-card"><button class="close" id="close" type="button" aria-label="Закрыть">×</button><img id="modalImage" alt=""><div class="modal-name" id="modalName"></div></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+
+const state = {
+  paused: false,
+  users: [],
+  recent: [],
+  donations: [],
+  donationPaidTotal: '0',
+  donationRevenueRub: '0',
+  paidTipsPerUnit: 3,
+  donationUnitRub: 50,
+  version: '',
+  loaded: false
+};
+const pendingUsers = new Map();
+const pendingDonations = new Set();
+const avatarOverrides = new Map();
+let pausePending = false;
+let snapshotPending = false;
+let settingsPending = false;
+let settingsDirty = false;
+let updateStatus = 'checking';
+let updateCandidateVersion = null;
+let updateCheckPending = false;
+let updateApplying = false;
+let nextUpdateCheckAt = 0;
+let modalUserId = null;
+let toastTimer;
+
+const rows = document.getElementById('userRows');
+const search = document.getElementById('search');
+const modal = document.getElementById('modal');
+const modalImage = document.getElementById('modalImage');
+const modalName = document.getElementById('modalName');
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function formatAmount(value) {
+  try {
+    const amount = BigInt(String(value));
+    return amount > 100000n ? '>100000' : amount.toString();
+  } catch {
+    return '—';
+  }
+}
+
+function isZero(value) {
+  try { return BigInt(String(value)) === 0n; } catch { return false; }
+}
+
+function toast(text, isError = false) {
+  const node = document.getElementById('toast');
+  node.textContent = text;
+  node.classList.toggle('error', isError);
+  node.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.classList.remove('show'), isError ? 4500 : 2200);
+}
+</script>
+<script>
+'use strict';
+
+async function readResponse(response) {
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    if (!response.ok) {
+      const error = new Error('HTTP ' + response.status);
+      error.status = response.status;
+      throw error;
+    }
+    throw new Error('Некорректный ответ сервера');
+  }
+  if (!response.ok) {
+    const error = new Error(typeof data.error === 'string' ? data.error : 'HTTP ' + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function post(path, parameters) {
+  return fetch(path + '?' + parameters.toString(), {
+    method: 'POST',
+    headers: { 'X-TipBot-Local': '1' }
+  }).then(readResponse);
+}
+
+function normalizeUser(user) {
+  return {
+    twitchUserId: String(user.twitchUserId),
+    login: String(user.login || ''),
+    displayName: String(user.displayName || user.login || user.twitchUserId),
+    freeBalance: String(user.freeBalance),
+    paidBalance: String(user.paidBalance),
+    avatarUrl: avatarOverrides.get(String(user.twitchUserId)) || String(user.avatarUrl || '')
+  };
+}
+
+function renderPause() {
+  const toggle = document.getElementById('toggle');
+  const title = document.getElementById('switchTitle');
+  const subtitle = document.getElementById('switchSub');
+  toggle.disabled = !state.loaded || pausePending;
+  toggle.classList.toggle('off', state.paused);
+  toggle.setAttribute('aria-pressed', String(!state.paused));
+  title.textContent = state.loaded ? (state.paused ? 'Типы выключены' : 'Типы включены') : 'Загрузка…';
+  subtitle.textContent = state.loaded ? (state.paused ? 'новые команды на паузе' : 'команды принимаются') : 'получение состояния';
+  subtitle.classList.toggle('off', state.paused);
+}
+
+function renderUpdate() {
+  document.getElementById('versionLabel').textContent = 'v' + (state.version || '—');
+  const button = document.getElementById('updateButton');
+  const tooltips = {
+    checking: 'Проверка обновлений…',
+    none: 'Установлена актуальная версия',
+    error: 'Не удалось проверить обновления',
+    unconfigured: 'Обновление недоступно: релиз или его файлы не настроены',
+    updating: 'Обновление запущено',
+    available: updateCandidateVersion ? 'Доступна версия ' + updateCandidateVersion : 'Доступно обновление'
+  };
+  const tooltip = tooltips[updateStatus] || tooltips.error;
+  button.disabled = updateStatus !== 'available' || updateApplying;
+  button.classList.toggle('available', updateStatus === 'available' && !updateApplying);
+  button.title = tooltip;
+  button.setAttribute('aria-label', tooltip);
+}
+
+function createUserRow(user) {
+  const id = user.twitchUserId;
+  const pending = pendingUsers.has(id);
+  const row = element('div', 'user');
+  const identity = element('div', 'identity');
+  const avatarWrap = element('div', 'avatar-wrap');
+  const avatarButton = element('button', 'avatar-open');
+  avatarButton.type = 'button';
+  avatarButton.disabled = pending;
+  avatarButton.setAttribute('aria-label', 'Увеличить аватарку ' + user.displayName);
+  const image = element('img', 'avatar');
+  image.src = user.avatarUrl;
+  image.alt = '';
+  avatarButton.append(image);
+  avatarButton.addEventListener('click', () => openModal(user));
+  const refresh = element('button', 'refresh', '↻');
+  refresh.type = 'button';
+  refresh.disabled = pending;
+  refresh.title = 'Обновить кэш аватарки';
+  refresh.setAttribute('aria-label', 'Обновить аватарку ' + user.displayName);
+  refresh.addEventListener('click', () => refreshAvatar(id));
+  avatarWrap.append(avatarButton, refresh);
+
+  const who = element('div', 'who');
+  who.append(element('div', 'nick', user.displayName), element('div', 'login', '@' + user.login));
+  identity.append(avatarWrap, who);
+
+  const daily = element('div', 'daily');
+  daily.append(document.createTextNode(user.freeBalance), element('span', '', '/3'));
+  const stepper = element('div', 'stepper');
+  const minus = element('button', 'minus', '−');
+  minus.type = 'button';
+  minus.disabled = pending || isZero(user.paidBalance);
+  minus.title = 'Убрать один дополнительный тип';
+  minus.setAttribute('aria-label', 'Убрать один дополнительный тип у ' + user.displayName);
+  minus.addEventListener('click', () => changePaid(id, -1));
+  const value = element('strong', '', formatAmount(user.paidBalance));
+  const plus = element('button', 'plus', '+');
+  plus.type = 'button';
+  plus.disabled = pending;
+  plus.title = 'Добавить один дополнительный тип';
+  plus.setAttribute('aria-label', 'Добавить один дополнительный тип ' + user.displayName);
+  plus.addEventListener('click', () => changePaid(id, 1));
+  stepper.append(minus, value, plus);
+  row.append(identity, daily, stepper);
+  return row;
+}
+
+function renderUsers() {
+  const query = search.value.trim().toLocaleLowerCase('ru-RU');
+  rows.textContent = '';
+  document.getElementById('userCount').textContent = String(state.users.length);
+  const visible = state.users.filter(user =>
+    user.displayName.toLocaleLowerCase('ru-RU').includes(query) ||
+    user.login.toLocaleLowerCase('ru-RU').includes(query));
+  visible.forEach(user => rows.append(createUserRow(user)));
+  if (!visible.length) {
+    rows.append(element('div', 'empty', state.loaded ? 'Пользователи не найдены' : 'Загрузка…'));
+  }
+}
+
+function renderRecent() {
+  const container = document.getElementById('recentRows');
+  container.textContent = '';
+  state.recent.forEach(item => {
+    const row = element('div', 'queue-item');
+    const date = new Date(item.createdUtc);
+    const time = Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString('ru-RU', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    row.append(element('div', 'queue-name', String(item.displayName)), element('time', 'queue-time', time));
+    container.append(row);
+  });
+  if (!state.recent.length) container.append(element('div', 'empty', state.loaded ? 'Последних типов пока нет' : 'Загрузка…'));
+}
+
+function renderDonations() {
+  const container = document.getElementById('donationRows');
+  const outcomeLabels = {
+    AmountBelowUnit: 'Мало',
+    KeywordNotFound: 'Нет слова',
+    UnknownUser: 'Неизвестный',
+    AmbiguousUser: 'Неоднозначный'
+  };
+  container.textContent = '';
+  state.donations.forEach(item => {
+    const row = element('div', 'donation-item');
+    const date = new Date(item.createdUtc);
+    const time = Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString('ru-RU', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    const numericAmount = Number(item.amountRub);
+    const amount = Number.isFinite(numericAmount)
+      ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' }).format(numericAmount)
+      : '—';
+    const credited = item.outcome === 'Credited';
+    const outcome = element('div', 'donation-outcome', credited ? '' : (outcomeLabels[item.outcome] || item.outcome || '—'));
+    if (credited) outcome.append(element('span', 'credited-paid', '+' + item.creditedPaid));
+    const action = element('div', 'test-action');
+    if (item.isTest) {
+      action.append(element('span', 'test-badge', 'Тестовый'));
+    } else {
+      const button = element('button', 'test-button', 'Тестовый');
+      button.type = 'button';
+      button.disabled = pendingDonations.has(item.donationId);
+      button.setAttribute('aria-label', 'Пометить донат ' + item.donorName + ' тестовым');
+      button.addEventListener('click', () => markDonationTest(item.donationId));
+      action.append(button);
+    }
+    row.append(
+      element('div', 'donation-donor', item.donorName),
+      element('div', 'donation-amount', amount),
+      element('time', 'queue-time', time),
+      outcome,
+      action
+    );
+    container.append(row);
+  });
+  if (!state.donations.length) container.append(element('div', 'empty', state.loaded ? 'Донатов пока нет' : 'Загрузка…'));
+}
+
+function renderStats() {
+  document.getElementById('donationTotal').textContent = formatAmount(state.donationPaidTotal);
+  document.getElementById('donationRevenue').textContent = state.donationRevenueRub + ' ₽';
+}
+
+function renderSettings(forceValues = false) {
+  const paidInput = document.getElementById('paidTipsPerUnit');
+  const unitInput = document.getElementById('donationUnitRub');
+  if (forceValues || !settingsDirty) {
+    paidInput.value = String(state.paidTipsPerUnit);
+    unitInput.value = String(state.donationUnitRub);
+  }
+  paidInput.disabled = settingsPending || !state.loaded;
+  unitInput.disabled = settingsPending || !state.loaded;
+  document.getElementById('saveRate').disabled = settingsPending || !state.loaded;
+}
+
+function renderAll() {
+  renderPause();
+  renderUpdate();
+  renderUsers();
+  renderRecent();
+  renderDonations();
+  renderStats();
+  renderSettings();
+}
+</script>
+<script>
+'use strict';
+
+function parseVersion(value, releaseTag = false) {
+  const pattern = releaseTag ? /^v(\d+)\.(\d+)\.(\d+)$/ : /^v?(\d+)\.(\d+)\.(\d+)$/;
+  const match = String(value).match(pattern);
+  if (!match) return null;
+  const parts = match.slice(1).map(Number);
+  return parts.every(Number.isSafeInteger) ? parts : null;
+}
+
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkForUpdates() {
+  if (updateCheckPending || updateApplying) return;
+  updateCheckPending = true;
+  updateStatus = 'checking';
+  updateCandidateVersion = null;
+  renderUpdate();
+  try {
+    const response = await fetch('https://api.github.com/repos/serovnikmik/tipbot/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' }
+    });
+    if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
+    const release = await response.json();
+    if (!release || typeof release !== 'object') throw new Error('Некорректный ответ GitHub');
+    if (release.draft || release.prerelease) {
+      updateStatus = 'none';
+      return;
+    }
+    const releaseVersion = parseVersion(release.tag_name, true);
+    const installedVersion = parseVersion(state.version);
+    if (!releaseVersion) throw new Error('Некорректная версия релиза');
+    if (!installedVersion) {
+      updateStatus = 'unconfigured';
+      return;
+    }
+    if (compareVersions(releaseVersion, installedVersion) <= 0) {
+      updateStatus = 'none';
+      return;
+    }
+    if (!Array.isArray(release.assets)) throw new Error('Некорректный список файлов релиза');
+    const candidate = release.tag_name.slice(1);
+    const archiveName = 'TipBot-v' + candidate + '-friend-release.zip';
+    const hasArchive = release.assets.some(asset => asset && asset.name === archiveName);
+    const hasChecksum = release.assets.some(asset => asset && asset.name === archiveName + '.sha256');
+    if (!hasArchive || !hasChecksum) {
+      updateStatus = 'unconfigured';
+      return;
+    }
+    updateCandidateVersion = candidate;
+    updateStatus = 'available';
+  } catch {
+    updateCandidateVersion = null;
+    updateStatus = 'error';
+  } finally {
+    updateCheckPending = false;
+    renderUpdate();
+  }
+}
+
+function checkUpdatesIfDue() {
+  if (!state.loaded || updateApplying || updateCheckPending || Date.now() < nextUpdateCheckAt) return;
+  nextUpdateCheckAt = Date.now() + 6 * 60 * 60 * 1000;
+  checkForUpdates();
+}
+
+async function applyUpdate() {
+  if (updateStatus !== 'available' || updateApplying || !updateCandidateVersion) return;
+  if (!confirm('Streamer.bot закроется и перезапустится для установки обновления. Продолжить?')) return;
+  const version = updateCandidateVersion;
+  updateApplying = true;
+  updateStatus = 'updating';
+  renderUpdate();
+  try {
+    await post('/admin/api/update/apply', new URLSearchParams({ version }));
+    toast('Обновление запущено. Streamer.bot перезапустится.');
+  } catch (error) {
+    updateApplying = false;
+    updateStatus = 'available';
+    renderUpdate();
+    toast('Не удалось запустить обновление: ' + error.message, true);
+  }
+}
+
+async function loadSnapshot() {
+  if (snapshotPending) return;
+  snapshotPending = true;
+  try {
+    const response = await fetch('/admin/api/snapshot');
+    const data = await readResponse(response);
+    if (!Array.isArray(data.users) || !Array.isArray(data.recent) || !Array.isArray(data.donations)) throw new Error('Некорректный снимок данных');
+    state.paused = Boolean(data.paused);
+    state.users = data.users.map(normalizeUser);
+    state.recent = data.recent.map(item => ({ displayName: String(item.displayName), createdUtc: item.createdUtc }));
+    state.donations = data.donations.map(item => ({
+      donationId: String(item.donationId),
+      donorName: String(item.donorName),
+      amountRub: item.amountRub,
+      createdUtc: item.createdUtc,
+      outcome: String(item.outcome),
+      creditedPaid: String(item.creditedPaid),
+      isTest: Boolean(item.isTest)
+    }));
+    state.donationPaidTotal = String(data.donationPaidTotal);
+    state.donationRevenueRub = String(data.donationRevenueRub);
+    state.paidTipsPerUnit = Number(data.paidTipsPerUnit);
+    state.donationUnitRub = Number(data.donationUnitRub);
+    state.version = String(data.version || '');
+    state.loaded = true;
+    renderAll();
+  } catch (error) {
+    if (!updateApplying) toast('Не удалось обновить данные: ' + error.message, true);
+  } finally {
+    snapshotPending = false;
+    checkUpdatesIfDue();
+  }
+}
+
+async function togglePause() {
+  if (pausePending || !state.loaded) return;
+  const requestedPaused = !state.paused;
+  pausePending = true;
+  renderPause();
+  try {
+    const data = await post('/admin/api/pause', new URLSearchParams({ paused: requestedPaused ? '1' : '0' }));
+    state.paused = Boolean(data.paused);
+    toast(state.paused ? 'Новые типы приостановлены · очередь завершается' : 'Типы снова включены');
+  } catch (error) {
+    toast('Не удалось изменить состояние: ' + error.message, true);
+  } finally {
+    pausePending = false;
+    renderPause();
+  }
+}
+
+async function sendPaid(userId, delta, requestId) {
+  const parameters = new URLSearchParams({ userId, delta: String(delta), requestId });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await post('/admin/api/paid', parameters);
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      // Повторяем запрос с тем же requestId, чтобы сервер мог подавить дубль.
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
+function replaceUser(user) {
+  const normalized = normalizeUser(user);
+  const index = state.users.findIndex(item => item.twitchUserId === normalized.twitchUserId);
+  if (index >= 0) state.users[index] = normalized;
+}
+
+async function changePaid(userId, delta) {
+  if (pendingUsers.has(userId)) return;
+  const requestId = crypto.randomUUID();
+  pendingUsers.set(userId, 'paid');
+  renderUsers();
+  try {
+    const data = await sendPaid(userId, delta, requestId);
+    replaceUser(data.user);
+    toast(data.duplicate ? 'Операция уже была выполнена · баланс обновлён' : 'Баланс дополнительных типов обновлён');
+  } catch (error) {
+    toast('Не удалось изменить баланс: ' + error.message, true);
+  } finally {
+    pendingUsers.delete(userId);
+    renderUsers();
+  }
+}
+
+function cacheBust(url) {
+  const value = String(url);
+  const hashPosition = value.indexOf('#');
+  const base = hashPosition >= 0 ? value.slice(0, hashPosition) : value;
+  const hash = hashPosition >= 0 ? value.slice(hashPosition) : '';
+  return base + (base.includes('?') ? '&' : '?') + '_=' + Date.now() + hash;
+}
+
+function updateModal(user) {
+  modalImage.src = user.avatarUrl;
+  modalImage.alt = 'Аватар: ' + user.displayName;
+  modalName.textContent = user.displayName;
+}
+
+function openModal(user) {
+  modalUserId = user.twitchUserId;
+  updateModal(user);
+  modal.classList.add('open');
+  document.getElementById('close').focus();
+}
+
+function closeModal() {
+  modal.classList.remove('open');
+  modalUserId = null;
+}
+
+async function refreshAvatar(userId) {
+  if (pendingUsers.has(userId)) return;
+  pendingUsers.set(userId, 'avatar');
+  renderUsers();
+  try {
+    const data = await post('/admin/api/avatar', new URLSearchParams({ userId }));
+    if (!data.avatarUrl) throw new Error('Сервер не вернул адрес аватарки');
+    const avatarUrl = cacheBust(data.avatarUrl);
+    avatarOverrides.set(userId, avatarUrl);
+    const user = state.users.find(item => item.twitchUserId === userId);
+    if (user) {
+      user.avatarUrl = avatarUrl;
+      if (modalUserId === userId) updateModal(user);
+    }
+    toast('Аватарка обновлена');
+  } catch (error) {
+    toast('Не удалось обновить аватарку: ' + error.message, true);
+  } finally {
+    pendingUsers.delete(userId);
+    renderUsers();
+  }
+}
+
+async function markDonationTest(donationId) {
+  if (pendingDonations.has(donationId)) return;
+  if (!confirm('Пометить донат тестовым? Баланс пользователя не изменится.')) return;
+  pendingDonations.add(donationId);
+  renderDonations();
+  try {
+    await post('/admin/api/donation/test', new URLSearchParams({ id: donationId }));
+    const donation = state.donations.find(item => item.donationId === donationId);
+    if (donation) donation.isTest = true;
+    toast('Донат помечен тестовым');
+    loadSnapshot();
+  } catch (error) {
+    toast('Не удалось пометить донат тестовым: ' + error.message, true);
+  } finally {
+    pendingDonations.delete(donationId);
+    renderDonations();
+  }
+}
+
+async function saveDonationRate(event) {
+  event.preventDefault();
+  if (settingsPending || !state.loaded) return;
+  const paidValue = document.getElementById('paidTipsPerUnit').value.trim();
+  const unitValue = document.getElementById('donationUnitRub').value.trim();
+  const paidTips = Number(paidValue);
+  const donationUnit = Number(unitValue);
+  const valid = /^[1-9]\d*$/.test(paidValue) && /^[1-9]\d*$/.test(unitValue) &&
+    Number.isSafeInteger(paidTips) && Number.isSafeInteger(donationUnit);
+  if (!valid) {
+    toast('Введите положительные целые числа.', true);
+    return;
+  }
+  settingsPending = true;
+  renderSettings();
+  try {
+    const data = await post('/admin/api/donation-rate', new URLSearchParams({
+      paidTipsPerUnit: String(paidTips),
+      donationUnitRub: String(donationUnit)
+    }));
+    state.paidTipsPerUnit = Number(data.paidTipsPerUnit);
+    state.donationUnitRub = Number(data.donationUnitRub);
+    settingsDirty = false;
+    renderSettings(true);
+    toast('Цена донатных типов сохранена');
+    loadSnapshot();
+  } catch (error) {
+    toast('Не удалось сохранить цену: ' + error.message, true);
+  } finally {
+    settingsPending = false;
+    renderSettings();
+  }
+}
+
+document.getElementById('rateForm').addEventListener('submit', saveDonationRate);
+document.getElementById('paidTipsPerUnit').addEventListener('input', () => { settingsDirty = true; });
+document.getElementById('donationUnitRub').addEventListener('input', () => { settingsDirty = true; });
+search.addEventListener('input', renderUsers);
+document.getElementById('toggle').addEventListener('click', togglePause);
+document.getElementById('updateButton').addEventListener('click', applyUpdate);
+document.getElementById('close').addEventListener('click', closeModal);
+modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
+
+const tabs = Array.from(document.querySelectorAll('.tab'));
+function showPage(page) {
+  tabs.forEach(tab => tab.classList.toggle('active', tab.dataset.page === page));
+  document.querySelectorAll('.page').forEach(section => section.classList.toggle('active', section.id === page));
+  const hashValue = '#tab=' + page;
+  if (location.hash !== hashValue) history.replaceState(null, '', hashValue);
+  window.scrollTo(0, 0);
+}
+tabs.forEach(tab => tab.addEventListener('click', () => showPage(tab.dataset.page)));
+const initialPage = location.hash.replace(/^#(?:tab=)?/, '');
+if (['users', 'recent', 'donations', 'stats', 'settings'].includes(initialPage)) showPage(initialPage);
+
+renderAll();
+loadSnapshot();
+setInterval(loadSnapshot, 2000);
+</script>
+</body>
+</html>

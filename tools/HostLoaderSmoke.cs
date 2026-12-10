@@ -1,0 +1,438 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+
+[Serializable]
+public sealed class SmokeReport
+{
+    public int ChildDomainId;
+    public int MessageCount;
+    public int AlertCount;
+    public int BackupCount;
+    public long DatabaseBytes;
+    public string ExternalId;
+    public string BalanceResponse;
+    public string TipBotLocation;
+    public string SqliteLocation;
+}
+
+public sealed class RemoteSmokeRunner : MarshalByRefObject
+{
+    public SmokeReport Run(string runtimeRoot, int defaultDomainId)
+    {
+        if (AppDomain.CurrentDomain.Id == defaultDomainId)
+            throw new InvalidOperationException("Central adapter did not execute in a separate AppDomain.");
+        string database = Path.Combine(runtimeRoot, "data", "tipbot.db");
+        CPHHost.Reset();
+        CPHInline_TipBotAdapterSmoke adapter = new CPHInline_TipBotAdapterSmoke();
+        if (adapter.Execute()) throw new InvalidOperationException("Standalone central Execute must return false.");
+        Require(adapter.Startup(), "Startup");
+        if (!CPHHost.Logs.Contains("INFO: TipBot Twitch diagnostic: bot-ready=true; login=smoke_bot"))
+            throw new InvalidOperationException("Startup did not log the sanitized ready bot identity.");
+        CPHHost.Bot = null;
+        Require(adapter.Startup(), "Startup with unavailable bot");
+        if (!CPHHost.Logs.Contains("WARN: TipBot Twitch diagnostic: bot-ready=false; bot-only sends exit before Helix"))
+            throw new InvalidOperationException("Startup did not log the unavailable bot diagnostic.");
+        CPHHost.BotError = new InvalidOperationException("sensitive diagnostic detail");
+        Require(adapter.Startup(), "Startup with bot diagnostic exception");
+        if (!CPHHost.Logs.Contains("WARN: TipBot Twitch diagnostic failed (InvalidOperationException).")
+            || CPHHost.Logs.Any(line => line.Contains("sensitive diagnostic detail")))
+            throw new InvalidOperationException("Bot diagnostic exception logging was not sanitized by type only.");
+        CPHHost.BotError = null;
+        CPHHost.Bot = new TwitchUserInfo { UserLogin = "smoke_bot" };
+        if (!File.Exists(database) || new FileInfo(database).Length == 0)
+            throw new InvalidOperationException("Startup did not initialize a real temporary SQLite database.");
+
+        Assembly tipBot = LoadedAssembly("TipBot");
+        Assembly sqlite = LoadedAssembly("System.Data.SQLite");
+        string expectedTipBot = Path.GetFullPath(Path.Combine(runtimeRoot, "bin", "TipBot.dll"));
+        string expectedSqlite = Path.GetFullPath(Path.Combine(runtimeRoot, "bin", "System.Data.SQLite.dll"));
+        if (!string.Equals(Path.GetFullPath(tipBot.Location), expectedTipBot, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetFullPath(sqlite.Location), expectedSqlite, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Managed assemblies were not loaded from deployed-style bin.");
+
+        CPHHost.SetIdentity("smoke-chat-0001");
+        Require(adapter.ProcessChatMessage(), "ProcessChatMessage");
+        CPHHost.SetIdentity("smoke-tip-0001");
+        Require(adapter.TipCommand(), "TipCommand");
+        object tipResponse;
+        if (CPHHost.Messages.Count != 0 || !CPHHost.Args.TryGetValue("tipBotResponse", out tipResponse)
+            || !string.Equals(tipResponse as string, "", StringComparison.Ordinal))
+            throw new InvalidOperationException("Successful tip must leave an explicitly empty native response without chat garbage.");
+        object overlay = OverlayService(adapter);
+        if (CPHHost.AlertExternalIds.Count != 0 || CPHHost.ExecutedMethods.Count != 0)
+            throw new InvalidOperationException("Production tip still called DonationAlerts Custom Alerts.");
+        object snapshot = Invoke(overlay, "GetQueueSnapshot");
+        if (Count(snapshot, "Active") != 1 || Count(snapshot, "Pending") != 0)
+            throw new InvalidOperationException("Tip did not enqueue exactly one active local-overlay item.");
+        string expectedExternalId = StableExternalId("smoke-tip-0001");
+        object firstAlert = Item(snapshot, "Active", 0);
+        string firstOutboxId = (string)Property(firstAlert, "Id");
+        if ((string)Property(firstAlert, "DisplayName") != "Smoke_User"
+            || (string)Property(firstAlert, "BroadcasterName") != "RAKIYANA")
+            throw new InvalidOperationException("Local overlay alert names changed.");
+
+        CPHHost.Args.Clear();
+        CPHHost.Args["daId"] = "smoke-donation-0001";
+        CPHHost.Args["daCreatedAt"] = "2026-12-07T00:00:00Z";
+        CPHHost.Args["daUsername"] = "Smoke_User";
+        CPHHost.Args["daType"] = "text";
+        CPHHost.Args["daAmount"] = "149.99";
+        CPHHost.Args["daCurrency"] = "RUB";
+        CPHHost.Args["daAmountConverted"] = "149.99";
+        CPHHost.Args["daMessage"] = "тип smoke";
+        Require(adapter.ProcessDonation(), "ProcessDonation");
+        Require(adapter.ProcessDonation(), "duplicate ProcessDonation");
+
+        CPHHost.SetIdentity("smoke-balance-0001");
+        Require(adapter.BalanceCommand(), "BalanceCommand");
+        if (!CPHHost.Logs.Contains("INFO: TipBot response diagnostic: bot-ready=true; login=smoke_bot"))
+            throw new InvalidOperationException("Response did not log the exact ready bot guard state.");
+        if (!CPHHost.Logs.Contains("INFO: TipBot response diagnostic: broadcaster-ready=true; login=smoke_broadcaster"))
+            throw new InvalidOperationException("Response did not log the exact ready broadcaster guard state.");
+        string balance = CPHHost.Messages[CPHHost.Messages.Count - 1];
+        if (balance != "@Smoke_User: 2/3, дополнительных: 9")
+            throw new InvalidOperationException("Balance response or donation credit changed: " + balance);
+        CPHHost.SetIdentity("smoke-tip-0002");
+        CPHHost.Args["color"] = "#a1B2c3";
+        Require(adapter.TipCommand(), "TipCommand with local overlay color");
+        snapshot = Invoke(overlay, "GetQueueSnapshot");
+        if (Count(snapshot, "Active") != 2 || CPHHost.ExecutedMethods.Count != 0)
+            throw new InvalidOperationException("Second local-overlay enqueue or DonationAlerts isolation failed.");
+        object secondAlert = Item(snapshot, "Active", 1);
+        if ((string)Property(secondAlert, "Color") != "#A1B2C3")
+            throw new InvalidOperationException("Official Twitch chat color was not validated and normalized.");
+        Require(adapter.RetryOutbox(), "RetryOutbox with claimed local-overlay items");
+        if (Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 2)
+            throw new InvalidOperationException("Retry duplicated an unexpired local-overlay item.");
+
+        // Pause blocks only new tip activations. Existing queue, donations and admin grants continue.
+        object engine = Engine(adapter);
+        string smokeUserId = (string)CPHHost.Args["userId"];
+        Invoke(engine, "SetTipsPaused", new object[] { true });
+        CPHHost.SetIdentity("smoke-tip-paused-0001");
+        Require(adapter.TipCommand(), "TipCommand while paused");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1]
+            != "@Smoke_User: приём типов приостановлен."
+            || Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 2)
+            throw new InvalidOperationException("Paused tip changed the response or the existing overlay queue.");
+        string baseUrl = (string)Property(overlay, "BaseUrl");
+        string adminHtml = RequestText(baseUrl + "admin", false);
+        string adminSnapshot = RequestText(baseUrl + "admin/api/snapshot", false);
+        if (!adminHtml.Contains("TipBot") || !adminSnapshot.Contains("\"paused\":true")
+            || !adminSnapshot.Contains("\"donationPaidTotal\":\"6\"")
+            || !adminSnapshot.Contains("\"paidBalance\":\"9\""))
+            throw new InvalidOperationException("Admin snapshot did not expose the expected paused state, donation total and balance: " + adminSnapshot);
+        string adjustmentId = Guid.NewGuid().ToString("D");
+        string paidUrl = baseUrl + "admin/api/paid?userId=" + smokeUserId + "&delta=1&requestId=" + adjustmentId;
+        string adjusted = RequestText(paidUrl, true);
+        string duplicateAdjusted = RequestText(paidUrl, true);
+        string restoredUrl = baseUrl + "admin/api/paid?userId=" + smokeUserId + "&delta=-1&requestId=" + Guid.NewGuid().ToString("D");
+        string restored = RequestText(restoredUrl, true);
+        if (!adjusted.Contains("\"paidBalance\":\"10\"") || !duplicateAdjusted.Contains("\"duplicate\":true")
+            || !restored.Contains("\"paidBalance\":\"9\""))
+            throw new InvalidOperationException("Admin paid adjustment or requestId deduplication failed.");
+
+        // Runtime price changes affect only future donations. Test marking changes only stats.
+        string pricing = RequestText(baseUrl + "admin/api/donation-rate?paidTipsPerUnit=2&donationUnitRub=50", true);
+        if (!pricing.Contains("\"paidTipsPerUnit\":2") || !pricing.Contains("\"donationUnitRub\":50"))
+            throw new InvalidOperationException("Donation pricing update failed.");
+        CPHHost.Args.Clear();
+        CPHHost.Args["daId"] = "smoke-donation-pricing-0001";
+        CPHHost.Args["daCreatedAt"] = "2026-12-09T00:00:00Z";
+        CPHHost.Args["daUsername"] = "Smoke_User";
+        CPHHost.Args["daType"] = "text";
+        CPHHost.Args["daAmount"] = "50.00";
+        CPHHost.Args["daCurrency"] = "RUB";
+        CPHHost.Args["daAmountConverted"] = "50.00";
+        CPHHost.Args["daMessage"] = "тип pricing";
+        Require(adapter.ProcessDonation(), "Donation with runtime pricing");
+        string pricedSnapshot = RequestText(baseUrl + "admin/api/snapshot", false);
+        if (!pricedSnapshot.Contains("\"donationPaidTotal\":\"8\"")
+            || !pricedSnapshot.Contains("\"donationRevenueRub\":\"199.99\""))
+            throw new InvalidOperationException("Runtime pricing or revenue snapshot failed: " + pricedSnapshot);
+        string markedTest = RequestText(baseUrl + "admin/api/donation/test?id=smoke-donation-pricing-0001", true);
+        string afterTest = RequestText(baseUrl + "admin/api/snapshot", false);
+        if (!markedTest.Contains("\"isTest\":true") || !afterTest.Contains("\"donationPaidTotal\":\"6\"")
+            || !afterTest.Contains("\"donationRevenueRub\":\"149.99\""))
+            throw new InvalidOperationException("Test donation changed more than donation statistics.");
+        RequestText(baseUrl + "admin/api/paid?userId=" + smokeUserId
+            + "&delta=-1&requestId=" + Guid.NewGuid().ToString("D"), true);
+        string restorePricedBalance = RequestText(baseUrl + "admin/api/paid?userId=" + smokeUserId
+            + "&delta=-1&requestId=" + Guid.NewGuid().ToString("D"), true);
+        string restorePricing = RequestText(baseUrl + "admin/api/donation-rate?paidTipsPerUnit=3&donationUnitRub=50", true);
+        if (!restorePricedBalance.Contains("\"paidBalance\":\"9\"") || !restorePricing.Contains("\"paidTipsPerUnit\":3"))
+            throw new InvalidOperationException("Pricing test cleanup failed.");
+
+        CPHHost.SetAdminCommand("smoke-admin-denied", 1, false, "Smoke_User 100");
+        if (adapter.AdminGrantCommand())
+            throw new InvalidOperationException("Viewer passed the admin role gate.");
+        CPHHost.SetAdminCommand("smoke-admin-missing", null, null, "Smoke_User 100");
+        if (adapter.AdminGrantCommand())
+            throw new InvalidOperationException("Missing authorization arguments passed the admin gate.");
+
+        CPHHost.SetAdminCommand("smoke-admin-bool-broadcaster", null, null, "unknown_lurker 1");
+        CPHHost.Args["isBroadcaster"] = true;
+        CPHHost.Args["input0"] = "ignored-input0";
+        Require(adapter.AdminGrantCommand(), "Boolean isBroadcaster authorization with ignored input0");
+        CPHHost.SetAdminCommand("smoke-admin-bool-moderator", null, true, "unknown_lurker 1");
+        Require(adapter.AdminGrantCommand(), "Boolean isModerator authorization without role");
+        CPHHost.SetAdminCommand("smoke-admin-string-moderator", null, "true", "unknown_lurker 1");
+        Require(adapter.AdminGrantCommand(), "String isModerator authorization");
+        CPHHost.SetAdminCommand("smoke-admin-role-moderator", "3", null, "unknown_lurker 1");
+        Require(adapter.AdminGrantCommand(), "String moderator role authorization");
+        CPHHost.SetAdminCommand("smoke-admin-id-broadcaster", null, null, "unknown_lurker 1");
+        CPHHost.Args["broadcastUserId"] = CPHHost.Args["userId"];
+        Require(adapter.AdminGrantCommand(), "Broadcaster user ID authorization");
+
+        CPHHost.SetAdminCommand("smoke-admin-invalid", 3, true, "Smoke_User 0");
+        if (adapter.AdminGrantCommand())
+            throw new InvalidOperationException("Zero admin grant was accepted.");
+        CPHHost.SetAdminCommand("smoke-admin-raw-full", 3, true, "!датьтипы unknown_lurker 1");
+        Require(adapter.AdminGrantCommand(), "full-command rawInput parser");
+        if (!CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("не найден"))
+            throw new InvalidOperationException("Full-command rawInput was not parsed through to target lookup.");
+        CPHHost.SetAdminCommand("smoke-admin-prefix-raw", 3, true, "!датьтипыfake Smoke_User 100");
+        if (adapter.AdminGrantCommand())
+            throw new InvalidOperationException("Invalid command prefix in rawInput was accepted.");
+        CPHHost.SetAdminCommand("smoke-admin-prefix-message", 3, true, "Smoke_User 100",
+            "!датьтипыfake Smoke_User 100");
+        if (adapter.AdminGrantCommand())
+            throw new InvalidOperationException("Invalid full message was bypassed by valid rawInput.");
+        CPHHost.SetAdminCommand("smoke-admin-unknown", 3, true, "unknown_lurker 3");
+        CPHHost.BotError = new InvalidOperationException("sensitive response diagnostic detail");
+        Require(adapter.AdminGrantCommand(), "unknown admin target handling");
+        CPHHost.BotError = null;
+        if (!CPHHost.Logs.Contains("INFO: TipBot response diagnostic: bot-ready=false; diagnostic=InvalidOperationException")
+            || CPHHost.Logs.Any(line => line.Contains("sensitive response diagnostic detail")))
+            throw new InvalidOperationException("Response bot diagnostic exception was not sanitized or blocked the response.");
+        if (!CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("не найден"))
+            throw new InvalidOperationException("Unknown admin target did not receive a clear response.");
+
+        CPHHost.SetAdminCommand("smoke-admin-moderator", "3", "true", "  @SMOKE_USER \t 5  ");
+        Require(adapter.AdminGrantCommand(), "moderator AdminGrantCommand");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1]
+            != "@Smoke_User: начислено 5 дополнительных типов. теперь 1/3 + 14 типов")
+            throw new InvalidOperationException("Admin grant response template changed: " + CPHHost.Messages[CPHHost.Messages.Count - 1]);
+        int messageCount = CPHHost.Messages.Count;
+        Require(adapter.AdminGrantCommand(), "duplicate moderator AdminGrantCommand");
+        if (CPHHost.Messages.Count != messageCount)
+            throw new InvalidOperationException("Duplicate admin msgId produced another confirmation.");
+        CPHHost.SetAdminCommand("smoke-admin-broadcaster", "4", null, null,
+            "!датьтипы   @smoke_user\t2");
+        Require(adapter.AdminGrantCommand(), "broadcaster AdminGrantCommand/full-message parser");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1]
+            != "@Smoke_User: начислено 2 дополнительных типов. теперь 1/3 + 16 типов")
+            throw new InvalidOperationException("Second admin grant response template changed: " + CPHHost.Messages[CPHHost.Messages.Count - 1]);
+        if (Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 2)
+            throw new InvalidOperationException("Admin grant created a tip alert/outbox dispatch.");
+        CPHHost.SetIdentity("smoke-balance-0002");
+        CPHHost.Bot = null;
+        CPHHost.Broadcaster = null;
+        Require(adapter.BalanceCommand(), "BalanceCommand after admin grants");
+        if (!CPHHost.Logs.Contains("INFO: TipBot response diagnostic: bot-ready=false"))
+            throw new InvalidOperationException("Response did not log the unavailable bot guard state.");
+        if (!CPHHost.Logs.Contains("INFO: TipBot response diagnostic: broadcaster-ready=false"))
+            throw new InvalidOperationException("Response did not log the unavailable broadcaster guard state.");
+        CPHHost.Bot = new TwitchUserInfo { UserLogin = "smoke_bot" };
+        CPHHost.Broadcaster = new TwitchUserInfo { UserLogin = "smoke_broadcaster" };
+        balance = CPHHost.Messages[CPHHost.Messages.Count - 1];
+        if (balance != "@Smoke_User: 1/3, дополнительных: 16")
+            throw new InvalidOperationException("Admin grants/duplicate/role checks changed the wrong balance: " + balance);
+
+        if ((bool)Invoke(overlay, "Complete", new object[] { long.Parse(firstOutboxId) }) != true
+            || Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 1)
+            throw new InvalidOperationException("Browser-equivalent completion did not remove exactly the completed item.");
+
+        Invoke(engine, "SetTipsPaused", new object[] { false });
+        CPHHost.SetIdentity("smoke-tip-resumed-0001");
+        Require(adapter.TipCommand(), "TipCommand after resume");
+        if (Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 2)
+            throw new InvalidOperationException("Resuming tips did not enqueue a new alert.");
+
+        // Reuse the existing 30-second action for stream-session detection.
+        CPHHost.IsStreaming = true;
+        Require(adapter.RetryOutbox(), "Start avatar stream session");
+        object avatarSession = Invoke(engine, "GetAvatarSession", new object[0]);
+        string firstSessionId = (string)Property(avatarSession, "SessionId");
+        Require(adapter.RetryOutbox(), "Reuse avatar stream session");
+        string reusedSessionId = (string)Property(Invoke(engine, "GetAvatarSession", new object[0]), "SessionId");
+        CPHHost.IsStreaming = false;
+        Require(adapter.RetryOutbox(), "End avatar stream session");
+        bool endedSession = (bool)Property(Invoke(engine, "GetAvatarSession", new object[0]), "Active");
+        CPHHost.IsStreaming = true;
+        Require(adapter.RetryOutbox(), "Start next avatar stream session");
+        string nextSessionId = (string)Property(Invoke(engine, "GetAvatarSession", new object[0]), "SessionId");
+        CPHHost.IsStreaming = false;
+        Require(adapter.RetryOutbox(), "End next avatar stream session");
+        if (string.IsNullOrWhiteSpace(firstSessionId) || firstSessionId != reusedSessionId
+            || endedSession || string.IsNullOrWhiteSpace(nextSessionId) || nextSessionId == firstSessionId)
+            throw new InvalidOperationException("Avatar session start/reuse/end semantics failed.");
+
+        Require(adapter.OnlineBackup(), "OnlineBackup");
+        int backups = Directory.GetFiles(Path.Combine(runtimeRoot, "backups"), "tipbot-*.db").Length;
+        if (backups != 1) throw new InvalidOperationException("OnlineBackup did not create exactly one checked backup.");
+        int responseDiagnostics = CPHHost.Logs.Count(line =>
+            line.StartsWith("INFO: TipBot response diagnostic: bot-ready=", StringComparison.Ordinal));
+        int broadcasterDiagnostics = CPHHost.Logs.Count(line =>
+            line.StartsWith("INFO: TipBot response diagnostic: broadcaster-ready=", StringComparison.Ordinal));
+        if (responseDiagnostics != CPHHost.NonemptyResponseCount
+            || broadcasterDiagnostics != CPHHost.NonemptyResponseCount
+            || CPHHost.BotReadCount != 3 + CPHHost.NonemptyResponseCount
+            || CPHHost.BroadcasterReadCount != CPHHost.NonemptyResponseCount)
+            throw new InvalidOperationException("Every native response must have exactly one preceding bot and broadcaster guard diagnostic.");
+
+        adapter.Dispose();
+        if ((bool)Property(overlay, "IsRunning"))
+            throw new InvalidOperationException("Dispose did not stop the local overlay listener.");
+
+        return new SmokeReport
+        {
+            ChildDomainId = AppDomain.CurrentDomain.Id,
+            MessageCount = CPHHost.Messages.Count,
+            AlertCount = Count(Invoke(overlay, "GetQueueSnapshot"), "Active"),
+            BackupCount = backups,
+            DatabaseBytes = new FileInfo(database).Length,
+            ExternalId = expectedExternalId,
+            BalanceResponse = balance,
+            TipBotLocation = tipBot.Location,
+            SqliteLocation = sqlite.Location,
+        };
+    }
+
+    private static object Engine(CPHInline_TipBotAdapterSmoke adapter)
+    {
+        FieldInfo field = typeof(CPHInline_TipBotAdapterSmoke).GetField("_engine",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        object engine = field == null ? null : field.GetValue(null);
+        if (engine == null) throw new InvalidOperationException("Central did not initialize TipBotEngine.");
+        return engine;
+    }
+
+    private static string RequestText(string url, bool adminPost)
+    {
+        var request = (HttpWebRequest)WebRequest.Create(url);
+        request.Method = adminPost ? "POST" : "GET";
+        request.Timeout = 5000;
+        if (adminPost)
+        {
+            request.ContentLength = 0;
+            request.Headers["X-TipBot-Local"] = "1";
+            Uri uri = new Uri(url);
+            request.Headers["Origin"] = uri.Scheme + "://" + uri.Authority;
+            request.Headers["Sec-Fetch-Site"] = "same-origin";
+        }
+        using (var response = (HttpWebResponse)request.GetResponse())
+        using (var reader = new StreamReader(response.GetResponseStream()))
+            return reader.ReadToEnd();
+    }
+
+    private static object OverlayService(CPHInline_TipBotAdapterSmoke adapter)
+    {
+        FieldInfo field = typeof(CPHInline_TipBotAdapterSmoke).GetField("_overlayService",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        object service = field == null ? null : field.GetValue(null);
+        if (service == null) throw new InvalidOperationException("Central did not initialize LocalOverlayService.");
+        return service;
+    }
+
+    private static object Invoke(object target, string method, params object[] arguments)
+    {
+        return target.GetType().GetMethod(method).Invoke(target, arguments);
+    }
+
+    private static object Property(object target, string name)
+    {
+        return target.GetType().GetProperty(name).GetValue(target, null);
+    }
+
+    private static int Count(object snapshot, string property)
+    {
+        return ((ICollection)Property(snapshot, property)).Count;
+    }
+
+    private static object Item(object snapshot, string property, int index)
+    {
+        return ((IList)Property(snapshot, property))[index];
+    }
+
+    private static Assembly LoadedAssembly(string simpleName)
+    {
+        Assembly assembly = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(a => a.GetName().Name == simpleName);
+        if (assembly == null) throw new InvalidOperationException(simpleName + " was not loaded in child AppDomain.");
+        return assembly;
+    }
+
+    private static void Require(bool result, string method)
+    {
+        if (!result) throw new InvalidOperationException(method + " returned false: " + string.Join(" | ", CPHHost.Logs));
+        CPHHost.DispatchNativeResponse();
+    }
+
+    private static string StableExternalId(string eventKey)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes("tip\0" + eventKey));
+            return "tip-" + BitConverter.ToString(hash, 0, 14).Replace("-", "").ToLowerInvariant();
+        }
+    }
+}
+
+public static class HostLoaderSmoke
+{
+    public static int Main(string[] args)
+    {
+        if (args.Length != 1) throw new ArgumentException("Usage: HostLoaderSmoke.exe <isolated-runtime-root>");
+        string runtimeRoot = Path.GetFullPath(args[0]);
+        AssertDefaultDomainClean();
+        AppDomain child = null;
+        try
+        {
+            AppDomainSetup setup = new AppDomainSetup
+            {
+                ApplicationBase = AppDomain.CurrentDomain.BaseDirectory,
+                ShadowCopyFiles = "false",
+            };
+            child = AppDomain.CreateDomain("TipBotHostLoaderSmoke", null, setup);
+            RemoteSmokeRunner runner = (RemoteSmokeRunner)child.CreateInstanceAndUnwrap(
+                typeof(RemoteSmokeRunner).Assembly.FullName, typeof(RemoteSmokeRunner).FullName);
+            SmokeReport report = runner.Run(runtimeRoot, AppDomain.CurrentDomain.Id);
+            AssertDefaultDomainClean();
+            Console.WriteLine("Separate net48 AppDomain: OK (default {0}, child {1})",
+                AppDomain.CurrentDomain.Id, report.ChildDomainId);
+            Console.WriteLine("Explicit child-domain deployed-bin loads: {0}; {1}",
+                report.SqliteLocation, report.TipBotLocation);
+            Console.WriteLine("Real temporary SQLite DB initialized: {0} bytes; online backups: {1}",
+                report.DatabaseBytes, report.BackupCount);
+            Console.WriteLine("Startup Twitch bot diagnostic: ready/login, null bot and type-only exception sanitization: OK");
+            Console.WriteLine("Per-response Info bot/broadcaster guard diagnostics: ready/login, null and sanitized bot exception; exact 1:1 correlation: OK");
+            Console.WriteLine("Production local overlay and admin API: enqueue without DA, pause/resume, paid dedupe, completion and Dispose: OK");
+            Console.WriteLine("Central public methods and reflection DTO/results: OK");
+            Console.WriteLine("Chat/tip/donation/admin-grant/duplicate/retry/backup and response arguments: OK");
+            Console.WriteLine("Successful tip and duplicate admin grant dispatch no empty native response: OK");
+            Console.WriteLine("Admin authorization: bool/string broadcaster+moderator, role strings, ID match; viewer/missing denied: OK");
+            Console.WriteLine("External network calls: none (local recording stubs; loopback listener lifecycle only)");
+            return 0;
+        }
+        finally
+        {
+            if (child != null) AppDomain.Unload(child);
+        }
+    }
+
+    private static void AssertDefaultDomainClean()
+    {
+        string[] forbidden = AppDomain.CurrentDomain.GetAssemblies()
+            .Select(a => a.GetName().Name)
+            .Where(n => n == "TipBot" || n == "System.Data.SQLite").ToArray();
+        if (forbidden.Length != 0)
+            throw new InvalidOperationException("TipBot/SQLite leaked into default AppDomain: " + string.Join(", ", forbidden));
+    }
+}

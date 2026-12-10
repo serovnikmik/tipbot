@@ -1,0 +1,9 @@
+{
+  "targetCurrency": "RUB",
+  "donationUnitRub": 50,
+  "paidTipsPerUnit": 3,
+  "freeBalanceCap": 3,
+  "streamerName": "RAKIYANA",
+  "keywords": [ "тип", "типы", "типов" ],
+  "busyTimeoutMilliseconds": 5000
+}

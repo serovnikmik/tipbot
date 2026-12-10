@@ -1,0 +1,289 @@
+using System;
+using System.Collections.Generic;
+using System.Data.SQLite;
+using System.Globalization;
+using System.Runtime.Serialization;
+using TipBot.Internal;
+
+namespace TipBot
+{
+    public sealed class AdminPanelSnapshot
+    {
+        public AdminPanelSnapshot()
+        {
+            Users = new List<AdminUserEntry>();
+            RecentTips = new List<AdminRecentTip>();
+            Donations = new List<AdminDonationEntry>();
+        }
+
+        public bool Paused { get; set; }
+        public List<AdminUserEntry> Users { get; private set; }
+        public List<AdminRecentTip> RecentTips { get; private set; }
+        public List<AdminDonationEntry> Donations { get; private set; }
+        public string DonationPaidTotal { get; set; }
+        public string DonationRevenueRub { get; set; }
+        public int PaidTipsPerUnit { get; set; }
+        public int DonationUnitRub { get; set; }
+        public string Version { get; set; }
+    }
+
+    public sealed class AdminUserEntry
+    {
+        public string TwitchUserId { get; set; }
+        public string Login { get; set; }
+        public string DisplayName { get; set; }
+        public long FreeBalance { get; set; }
+        public long PaidBalance { get; set; }
+    }
+
+    public sealed class AdminRecentTip
+    {
+        public string DisplayName { get; set; }
+        public string CreatedUtc { get; set; }
+    }
+
+    public sealed class AdminDonationEntry
+    {
+        public string DonationId { get; set; }
+        public string DonorName { get; set; }
+        public string AmountRub { get; set; }
+        public string CreatedUtc { get; set; }
+        public string Outcome { get; set; }
+        public string CreditedPaid { get; set; }
+        public bool IsTest { get; set; }
+    }
+
+    public sealed class AdminPaidAdjustmentRequest
+    {
+        public string RequestId { get; set; }
+        public string TwitchUserId { get; set; }
+        public int Delta { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminPaidAdjustmentResult
+    {
+        [DataMember(Order = 1)] public AdminPaidAdjustmentOutcome Outcome { get; set; }
+        [DataMember(Order = 2)] public bool IsDuplicate { get; set; }
+        [DataMember(Order = 3)] public string TwitchUserId { get; set; }
+        [DataMember(Order = 4)] public string TargetDisplayName { get; set; }
+        [DataMember(Order = 5)] public long FreeBalance { get; set; }
+        [DataMember(Order = 6)] public long PaidBalance { get; set; }
+    }
+
+    public enum AdminPaidAdjustmentOutcome
+    {
+        Success,
+        UnknownUser,
+        NoBalance
+    }
+
+    public sealed partial class TipBotEngine
+    {
+        public AdminPanelSnapshot GetAdminPanelSnapshot(int recentLimit)
+        {
+            if (recentLimit == 0) recentLimit = 50;
+            if (recentLimit < 1 || recentLimit > 100)
+                throw new ArgumentOutOfRangeException("recentLimit", "Recent tip limit must be between 1 and 100, or 0 for the default.");
+
+            return _database.Read(connection =>
+            {
+                DonationPricingInfo pricing = GetDonationPricing(connection);
+                var snapshot = new AdminPanelSnapshot
+                {
+                    Paused = GetTipsPaused(connection),
+                    Version = TipBotVersion.Current,
+                    PaidTipsPerUnit = pricing.PaidTipsPerUnit,
+                    DonationUnitRub = pricing.DonationUnitRub,
+                    DonationRevenueRub = ReadDonationRevenue(connection),
+                    DonationPaidTotal = Convert.ToInt64(SqliteDatabase.Scalar(connection, @"
+SELECT COALESCE(SUM(paid_delta), 0) FROM ledger
+WHERE event_type = 'donation' AND paid_delta > 0
+  AND NOT EXISTS (
+      SELECT 1 FROM donations
+      WHERE donations.donation_id = ledger.event_key AND donations.is_test = 1
+  );"), CultureInfo.InvariantCulture)
+                        .ToString(CultureInfo.InvariantCulture)
+                };
+
+                using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
+SELECT twitch_user_id, login, display_name, free_balance, paid_balance FROM users
+ORDER BY normalized_display_name, normalized_login, twitch_user_id;"))
+                using (SQLiteDataReader reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        snapshot.Users.Add(new AdminUserEntry
+                        {
+                            TwitchUserId = reader.GetString(0),
+                            Login = reader.GetString(1),
+                            DisplayName = reader.GetString(2),
+                            FreeBalance = reader.GetInt64(3),
+                            PaidBalance = reader.GetInt64(4)
+                        });
+                    }
+                }
+
+                using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
+SELECT users.display_name, ledger.created_utc FROM ledger
+INNER JOIN users ON users.twitch_user_id = ledger.twitch_user_id
+WHERE ledger.event_type = 'tip'
+ORDER BY ledger.ledger_id DESC LIMIT $limit;"))
+                {
+                    command.Parameters.AddWithValue("$limit", recentLimit);
+                    using (SQLiteDataReader reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            snapshot.RecentTips.Add(new AdminRecentTip
+                            {
+                                DisplayName = reader.GetString(0),
+                                CreatedUtc = reader.GetString(1)
+                            });
+                        }
+                    }
+                }
+
+                using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
+SELECT donation_id, donor_name, amount_rub, created_utc, outcome, credited_paid, is_test
+FROM donations ORDER BY processed_utc DESC, donation_id DESC LIMIT 50;"))
+                using (SQLiteDataReader reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        snapshot.Donations.Add(new AdminDonationEntry
+                        {
+                            DonationId = reader.GetString(0),
+                            DonorName = reader.GetString(1),
+                            AmountRub = reader.GetString(2),
+                            CreatedUtc = reader.GetString(3),
+                            Outcome = reader.GetString(4),
+                            CreditedPaid = reader.GetInt64(5).ToString(CultureInfo.InvariantCulture),
+                            IsTest = reader.GetInt64(6) == 1
+                        });
+                    }
+                }
+
+                return snapshot;
+            });
+        }
+
+        public bool GetTipsPaused()
+        {
+            return _database.Read(connection => GetTipsPaused(connection));
+        }
+
+        public void SetTipsPaused(bool paused)
+        {
+            string nowUtc = TimeFormat.Utc(_clock.UtcNow);
+            _database.Write(connection =>
+            {
+                SqliteDatabase.Execute(connection, @"
+INSERT INTO app_state(key, value, updated_utc) VALUES ('tips_paused', $value, $now)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_utc = excluded.updated_utc;",
+                    SqliteDatabase.Parameter("$value", paused ? "1" : "0"),
+                    SqliteDatabase.Parameter("$now", nowUtc));
+                return true;
+            });
+        }
+
+        public bool MarkDonationTest(string donationId)
+        {
+            string id = Guard.Required(donationId, "donationId");
+            string nowUtc = TimeFormat.Utc(_clock.UtcNow);
+            return _database.Write(connection =>
+            {
+                int updated = SqliteDatabase.Execute(connection, @"
+UPDATE donations SET is_test = 1, test_marked_utc = COALESCE(test_marked_utc, $now)
+WHERE donation_id = $id;",
+                    SqliteDatabase.Parameter("$now", nowUtc), SqliteDatabase.Parameter("$id", id));
+                return updated == 1;
+            });
+        }
+
+        public AdminPaidAdjustmentResult AdjustPaidBalance(AdminPaidAdjustmentRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            string requestId = Guard.Required(request.RequestId, "RequestId");
+            string userId = Guard.TwitchId(request.TwitchUserId);
+            if (request.Delta != 1 && request.Delta != -1)
+                throw new ArgumentOutOfRangeException("Delta", "Paid balance adjustment must be either +1 or -1.");
+            string nowUtc = TimeFormat.Utc(_clock.UtcNow);
+
+            return _database.Write(connection =>
+            {
+                AdminPaidAdjustmentResult duplicate;
+                if (EventStore.TryGet(connection, SqliteDatabase.AdminPanelAdjustEvent, requestId, out duplicate))
+                {
+                    duplicate.IsDuplicate = true;
+                    return duplicate;
+                }
+
+                UserRecord user = UserStore.FindById(connection, userId);
+                AdminPaidAdjustmentResult result;
+                if (user == null)
+                {
+                    result = new AdminPaidAdjustmentResult
+                    {
+                        Outcome = AdminPaidAdjustmentOutcome.UnknownUser,
+                        TwitchUserId = userId
+                    };
+                }
+                else if (request.Delta < 0 && user.PaidBalance == 0)
+                {
+                    result = AdjustmentResult(AdminPaidAdjustmentOutcome.NoBalance, user);
+                }
+                else
+                {
+                    if (request.Delta > 0 && user.PaidBalance == long.MaxValue)
+                        throw new OverflowException("Paid balance overflow.");
+                    user.PaidBalance += request.Delta;
+                    UserStore.UpdateBalances(connection, userId, user.FreeBalance, user.PaidBalance, nowUtc);
+                    EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelAdjustEvent, requestId,
+                        0, request.Delta, SqliteDatabase.AdminPanelAdjustEvent, nowUtc);
+                    result = AdjustmentResult(AdminPaidAdjustmentOutcome.Success, user);
+                }
+
+                EventStore.Save(connection, SqliteDatabase.AdminPanelAdjustEvent, requestId, result, nowUtc);
+                return result;
+            });
+        }
+
+        private static AdminPaidAdjustmentResult AdjustmentResult(AdminPaidAdjustmentOutcome outcome, UserRecord user)
+        {
+            return new AdminPaidAdjustmentResult
+            {
+                Outcome = outcome,
+                TwitchUserId = user.TwitchUserId,
+                TargetDisplayName = user.DisplayName,
+                FreeBalance = user.FreeBalance,
+                PaidBalance = user.PaidBalance
+            };
+        }
+
+        private static string ReadDonationRevenue(SQLiteConnection connection)
+        {
+            decimal revenue = 0;
+            using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
+SELECT amount_rub FROM donations WHERE outcome = 'Credited' AND is_test = 0;"))
+            using (SQLiteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    decimal amount;
+                    if (!decimal.TryParse(reader.GetString(0), NumberStyles.Number, CultureInfo.InvariantCulture, out amount))
+                        throw new InvalidOperationException("Stored donation amount is not a valid invariant decimal.");
+                    revenue += amount;
+                }
+            }
+            return revenue.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        private static bool GetTipsPaused(SQLiteConnection connection)
+        {
+            object value = SqliteDatabase.Scalar(connection,
+                "SELECT value FROM app_state WHERE key = 'tips_paused';");
+            return value != null && string.Equals(Convert.ToString(value, CultureInfo.InvariantCulture), "1", StringComparison.Ordinal);
+        }
+    }
+}

@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <TipBotVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)VERSION').Trim())</TipBotVersion>
+    <Version>$(TipBotVersion)</Version>
+    <InformationalVersion>$(TipBotVersion)</InformationalVersion>
+    <FileVersion>$(TipBotVersion).0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+</Project>

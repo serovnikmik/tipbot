@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TipBot", "src\TipBot\TipBot.csproj", "{5B93E745-A4F6-4D2F-876E-F17CB2CB8690}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TipBot.Tests", "tests\TipBot.Tests\TipBot.Tests.csproj", "{9AEFFDA7-BAA5-46E4-A79B-EA37F4EDBB19}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{5B93E745-A4F6-4D2F-876E-F17CB2CB8690}.Debug|x64.ActiveCfg = Debug|x64
+		{5B93E745-A4F6-4D2F-876E-F17CB2CB8690}.Debug|x64.Build.0 = Debug|x64
+		{5B93E745-A4F6-4D2F-876E-F17CB2CB8690}.Release|x64.ActiveCfg = Release|x64
+		{5B93E745-A4F6-4D2F-876E-F17CB2CB8690}.Release|x64.Build.0 = Release|x64
+		{9AEFFDA7-BAA5-46E4-A79B-EA37F4EDBB19}.Debug|x64.ActiveCfg = Debug|x64
+		{9AEFFDA7-BAA5-46E4-A79B-EA37F4EDBB19}.Debug|x64.Build.0 = Debug|x64
+		{9AEFFDA7-BAA5-46E4-A79B-EA37F4EDBB19}.Release|x64.ActiveCfg = Release|x64
+		{9AEFFDA7-BAA5-46E4-A79B-EA37F4EDBB19}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+EndGlobal

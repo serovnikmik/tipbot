@@ -1,0 +1,10 @@
+SQLite is Public Domain.
+
+The native e_sqlite3.dll in this distribution comes from NuGet package
+SQLite 3.54.1. The package contains builds of the native SQLite code and
+states that the first three version components identify the SQLite version.
+
+Upstream: https://sqlite.org/
+License/copyright: https://sqlite.org/copyright.html
+NuGet package: https://www.nuget.org/packages/SQLite/3.54.1
+Package copyright notice: Copyright 2014-2026 SourceGear, LLC (packaging).
