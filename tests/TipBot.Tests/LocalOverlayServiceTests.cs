@@ -405,6 +405,17 @@ namespace TipBot.Tests
         }
 
         [Test]
+        public void UpdaterLaunchFlagRecoversAfterUpdaterExitedBeforeHostRestart()
+        {
+            UpdaterLauncher.ConfigureForTests(path => true, info => true, () => false);
+            string version = NextVersion();
+            Assert.AreEqual(UpdaterLaunchOutcome.Started,
+                UpdaterLauncher.Apply(LocalOverlayService.DefaultUpdaterExePath, version));
+            Assert.AreEqual(UpdaterLaunchOutcome.Started,
+                UpdaterLauncher.Apply(LocalOverlayService.DefaultUpdaterExePath, version));
+        }
+
+        [Test]
         public void AdminDonationRateChangesFutureDonationsAndIsSecureAndIdempotent()
         {
             Chat();

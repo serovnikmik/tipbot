@@ -19,12 +19,20 @@ namespace TipBot.Internal
         private static readonly Func<ProcessStartInfo, bool> DefaultProcessStarter = StartProcess;
         private static Func<string, bool> _fileExists = DefaultFileExists;
         private static Func<ProcessStartInfo, bool> _processStarter = DefaultProcessStarter;
+        private static Func<bool> _updaterProcessRunning = DefaultUpdaterProcessRunning;
         private static int _applyStarted;
 
         internal static UpdaterLaunchOutcome Apply(string updaterExePath, string version)
         {
             if (Interlocked.CompareExchange(ref _applyStarted, 1, 0) != 0)
-                return UpdaterLaunchOutcome.AlreadyRunning;
+            {
+                // A failed updater can exit before host restart. Do not leave a
+                // permanent launch flag in the still-running old host process.
+                if (_updaterProcessRunning()) return UpdaterLaunchOutcome.AlreadyRunning;
+                Interlocked.Exchange(ref _applyStarted, 0);
+                if (Interlocked.CompareExchange(ref _applyStarted, 1, 0) != 0)
+                    return UpdaterLaunchOutcome.AlreadyRunning;
+            }
 
             bool launched = false;
             try
@@ -55,12 +63,13 @@ namespace TipBot.Internal
         }
 
         internal static void ConfigureForTests(Func<string, bool> fileExists,
-            Func<ProcessStartInfo, bool> processStarter)
+            Func<ProcessStartInfo, bool> processStarter, Func<bool> processRunning = null)
         {
             if (fileExists == null) throw new ArgumentNullException("fileExists");
             if (processStarter == null) throw new ArgumentNullException("processStarter");
             _fileExists = fileExists;
             _processStarter = processStarter;
+            _updaterProcessRunning = processRunning ?? (() => true);
             Interlocked.Exchange(ref _applyStarted, 0);
         }
 
@@ -68,6 +77,7 @@ namespace TipBot.Internal
         {
             _fileExists = DefaultFileExists;
             _processStarter = DefaultProcessStarter;
+            _updaterProcessRunning = DefaultUpdaterProcessRunning;
             Interlocked.Exchange(ref _applyStarted, 0);
         }
 
@@ -94,6 +104,13 @@ namespace TipBot.Internal
             {
                 return false;
             }
+        }
+
+        private static bool DefaultUpdaterProcessRunning()
+        {
+            Process[] processes = Process.GetProcessesByName("TipBotUpdater");
+            try { return processes.Length != 0; }
+            finally { foreach (Process process in processes) process.Dispose(); }
         }
 
         private static bool StartProcess(ProcessStartInfo startInfo)
