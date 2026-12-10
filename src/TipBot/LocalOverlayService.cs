@@ -19,12 +19,14 @@ namespace TipBot
         public const int DefaultPort = 18765;
         public const int MaxActive = 4;
         public const int HoldMilliseconds = 9000;
+        internal const string DefaultUpdaterExePath = @"C:\TipStreamers.bot\updater\TipBotUpdater.exe";
 
         private readonly object _sync = new object();
         private readonly object _avatarSync = new object();
         private readonly TipBotEngine _engine;
         private readonly string _contentRoot;
         private readonly string _avatarCacheDirectory;
+        private readonly string _updaterExePath;
         private readonly Func<string, string, string> _avatarResolver;
         private readonly int _preferredPort;
         private readonly List<OverlayEntry> _active = new List<OverlayEntry>();
@@ -36,7 +38,8 @@ namespace TipBot
         private bool _disposed;
 
         public LocalOverlayService(TipBotEngine engine, string contentRoot, string avatarCacheDirectory,
-            Func<string, string, string> avatarResolver, int preferredPort = DefaultPort)
+            Func<string, string, string> avatarResolver, int preferredPort = DefaultPort,
+            string updaterExePath = DefaultUpdaterExePath)
         {
             if (engine == null) throw new ArgumentNullException("engine");
             if (string.IsNullOrWhiteSpace(contentRoot)) throw new ArgumentNullException("contentRoot");
@@ -46,6 +49,7 @@ namespace TipBot
             _engine = engine;
             _contentRoot = Path.GetFullPath(contentRoot);
             _avatarCacheDirectory = Path.GetFullPath(avatarCacheDirectory);
+            _updaterExePath = updaterExePath;
             _avatarResolver = avatarResolver;
             _preferredPort = preferredPort;
             Directory.CreateDirectory(_avatarCacheDirectory);
@@ -497,7 +501,7 @@ namespace TipBot
             }
 
             string canonicalVersion = requested.ToString(3);
-            UpdaterLaunchOutcome outcome = UpdaterLauncher.Apply(canonicalVersion);
+            UpdaterLaunchOutcome outcome = UpdaterLauncher.Apply(_updaterExePath, canonicalVersion);
             if (outcome == UpdaterLaunchOutcome.AlreadyRunning)
             {
                 WriteAdminError(context.Response, 409, "An update is already being applied.");

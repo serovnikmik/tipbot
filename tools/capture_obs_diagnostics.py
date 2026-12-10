@@ -15,7 +15,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 for old in OUT.glob("frame_*.png"):
     old.unlink()
 
-cfg = json.load(open(r"C:\Streamer.bot\data\obs.json", encoding="utf-8-sig"))["connections"][0]
+cfg = json.load(open(r"C:\TipStreamers.bot\app\data\obs.json", encoding="utf-8-sig"))["connections"][0]
 ws = websocket.create_connection("ws://%s:%s" % (cfg["host"], cfg["port"]), timeout=10)
 hello = json.loads(ws.recv())["d"]
 identify = {"op": 1, "d": {"rpcVersion": 1, "eventSubscriptions": 0}}

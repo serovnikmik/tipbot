@@ -17,8 +17,8 @@ import patch_live_central_reflection as central_patch
 from native_chat_schema import RESPONSE_ACTIONS, native_chat_response, native_response_guard
 from patch_live_commands_and_chat import write_json_atomic
 
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 BACKUP_SUFFIX = ".pre-tipbot-native-chat-"
 
 

@@ -15,7 +15,7 @@ namespace TipBotUpdater
         internal static void WaitUntilHealthy(string expectedVersion)
         {
             Stopwatch timeout = Stopwatch.StartNew();
-            while (timeout.ElapsedMilliseconds < UpdatePaths.HealthTimeoutMilliseconds)
+            while (timeout.ElapsedMilliseconds < UpdateSettings.HealthTimeoutMilliseconds)
             {
                 try
                 {

@@ -11,7 +11,7 @@ from pathlib import Path
 from build_patched_sb import decode_sb
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = Path(r"C:\Streamer.bot\data")
+DATA = Path(r"C:\TipStreamers.bot\app\data")
 ACTIONS = DATA / "actions.json"
 COMMANDS = DATA / "commands.json"
 IMPORTS = [ROOT / "streamerbot" / "install.patched.sb", ROOT / "streamerbot" / "tipbot.sb"]
@@ -22,7 +22,7 @@ def load_json(path: Path):
 
 
 def main() -> None:
-    if any(p.exists() for p in [Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")]):
+    if any(p.exists() for p in [Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")]):
         raise SystemExit("Unexpected host lock file; refusing offline import")
     actions_doc = load_json(ACTIONS)
     commands_doc = load_json(COMMANDS)

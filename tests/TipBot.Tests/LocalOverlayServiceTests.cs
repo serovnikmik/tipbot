@@ -180,7 +180,7 @@ namespace TipBot.Tests
             StringAssert.Contains("\"displayName\":\"User100\"", json);
             StringAssert.Contains("\"donations\":[{\"donationId\":\"admin-donation\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false}],\"donationPaidTotal\":\"6\"", json);
-            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"1.4.0\"}", json);
+            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"2.0.0\"}", json);
             Assert.IsFalse(json.Contains("\"PaidBalance\""));
             Assert.IsFalse(json.Contains("\"paidBalance\":6"));
         }
@@ -228,7 +228,7 @@ namespace TipBot.Tests
             });
             LocalOverlayService service = Service();
             service.Start();
-            const string validPath = "admin/api/update/apply?version=1.4.1";
+            const string validPath = "admin/api/update/apply?version=2.0.1";
 
             Request(service.BaseUrl + validPath, "POST", out HttpStatusCode forbidden);
             Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
@@ -247,9 +247,9 @@ namespace TipBot.Tests
                 AdminPost(service, "admin/api/update/apply?version=" + version, out HttpStatusCode status);
                 Assert.AreEqual(HttpStatusCode.BadRequest, status, version);
             }
-            AdminPost(service, "admin/api/update/apply?version=1.4.0", out HttpStatusCode sameStatus);
+            AdminPost(service, "admin/api/update/apply?version=2.0.0", out HttpStatusCode sameStatus);
             Assert.AreEqual(HttpStatusCode.Conflict, sameStatus);
-            AdminPost(service, "admin/api/update/apply?version=1.3.999", out HttpStatusCode olderStatus);
+            AdminPost(service, "admin/api/update/apply?version=1.9.999", out HttpStatusCode olderStatus);
             Assert.AreEqual(HttpStatusCode.Conflict, olderStatus);
             Assert.AreEqual(0, launches);
 
@@ -274,7 +274,7 @@ namespace TipBot.Tests
             ProcessStartInfo captured = null;
             UpdaterLauncher.ConfigureForTests(path =>
             {
-                Assert.AreEqual(UpdaterLauncher.UpdaterPath, path);
+                Assert.AreEqual(LocalOverlayService.DefaultUpdaterExePath, path);
                 return true;
             }, info =>
             {
@@ -285,16 +285,16 @@ namespace TipBot.Tests
             LocalOverlayService service = Service();
             service.Start();
 
-            string started = AdminPost(service, "admin/api/update/apply?version=1.4.1", out HttpStatusCode startedStatus);
+            string started = AdminPost(service, "admin/api/update/apply?version=2.0.1", out HttpStatusCode startedStatus);
             Assert.AreEqual(HttpStatusCode.OK, startedStatus);
-            Assert.AreEqual("{\"ok\":true,\"version\":\"1.4.1\"}", started);
+            Assert.AreEqual("{\"ok\":true,\"version\":\"2.0.1\"}", started);
             Assert.AreEqual(1, launches);
-            Assert.AreEqual(@"C:\Streamer.bot\TipBot\updater\TipBotUpdater.exe", captured.FileName);
-            Assert.AreEqual(@"C:\Streamer.bot\TipBot\updater", captured.WorkingDirectory);
-            Assert.AreEqual("1.4.1", captured.Arguments);
+            Assert.AreEqual(@"C:\TipStreamers.bot\updater\TipBotUpdater.exe", captured.FileName);
+            Assert.AreEqual(@"C:\TipStreamers.bot\updater", captured.WorkingDirectory);
+            Assert.AreEqual("2.0.1", captured.Arguments);
             Assert.IsFalse(captured.UseShellExecute);
 
-            AdminPost(service, "admin/api/update/apply?version=1.4.2", out HttpStatusCode secondStatus);
+            AdminPost(service, "admin/api/update/apply?version=2.0.2", out HttpStatusCode secondStatus);
             Assert.AreEqual(HttpStatusCode.Conflict, secondStatus);
             Assert.AreEqual(1, launches);
         }

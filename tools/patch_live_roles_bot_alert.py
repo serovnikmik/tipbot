@@ -20,8 +20,8 @@ from adapter_isolation import validate_minimal_wrapper
 from patch_live_commands_and_chat import write_json_atomic
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 BACKUP_SUFFIX = ".pre-tipbot-roles-bot-alert-"
 ADMIN_NAME = "TipBot Admin Grant"
 ADMIN_ID = "a25d6603-0b4d-515c-96b5-e5280b3453c5"

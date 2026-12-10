@@ -6,11 +6,11 @@ namespace TipBotUpdater
 {
     internal static class FileOperations
     {
-        internal static void PreserveAvatar(string workRoot)
+        internal static void PreserveAvatar(InstallPaths paths, string workRoot)
         {
             string destination = PreservedAvatarPath(workRoot);
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            FileInfo source = new FileInfo(UpdatePaths.LiveAvatar);
+            FileInfo source = new FileInfo(paths.LiveAvatar);
             if (!source.Exists || source.Length == 0 || source.Length > 16 * 1024 * 1024)
                 throw new UpdateException("Current custom avatar is missing, empty, or too large.");
             File.Copy(source.FullName, destination, false);
@@ -18,11 +18,11 @@ namespace TipBotUpdater
                 throw new UpdateException("Preserved custom avatar checksum mismatch.");
         }
 
-        internal static void RestoreAvatar(string workRoot)
+        internal static void RestoreAvatar(InstallPaths paths, string workRoot)
         {
             string source = PreservedAvatarPath(workRoot);
             if (!File.Exists(source)) throw new UpdateException("Preserved custom avatar is missing.");
-            string destination = UpdatePaths.LiveAvatar;
+            string destination = paths.LiveAvatar;
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             string temporary = destination + ".updater-" + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -40,7 +40,7 @@ namespace TipBotUpdater
 
         internal static string PreservedAvatarPath(string workRoot)
         {
-            return Path.Combine(workRoot, "preserved", UpdatePaths.AvatarRelativePath);
+            return Path.Combine(workRoot, "preserved", InstallPaths.AvatarRelativePath);
         }
 
         internal static void CopyDirectory(string source, string destination)

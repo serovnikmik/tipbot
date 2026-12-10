@@ -5,18 +5,24 @@ namespace TipBotUpdater
 {
     internal sealed class UpdateCoordinator
     {
+        private readonly InstallPaths _paths;
         private readonly string _workRoot;
+        private readonly string _autoBackupDirectory;
         private readonly StableVersion _expected;
         private readonly UpdateJournal _journal;
-        private readonly HostController _host = new HostController();
+        private readonly HostController _host;
         private bool _shutdownRequested;
         private bool _writesStarted;
+        private bool _healthSucceeded;
 
-        internal UpdateCoordinator(string workRoot, StableVersion expected)
+        internal UpdateCoordinator(InstallPaths paths, string workRoot, StableVersion expected)
         {
+            _paths = paths;
             _workRoot = workRoot;
+            _autoBackupDirectory = paths.NewAutoBackupDirectory();
             _expected = expected;
-            _journal = new UpdateJournal(workRoot);
+            _journal = new UpdateJournal(paths, workRoot);
+            _host = new HostController(paths);
         }
 
         internal int Run()
@@ -38,23 +44,31 @@ namespace TipBotUpdater
                 File.Move(partPath, zipPath);
                 _journal.Write("Validating", _expected.Canonical, "Release ZIP hash verified; validating and extracting outside live.");
                 string packageRoot = PackageVerifier.ValidateAndExtract(zipPath, _expected.Canonical, Path.Combine(_workRoot, "extracted"));
-                FileOperations.PreserveAvatar(_workRoot);
+                FileOperations.PreserveAvatar(_paths, _workRoot);
                 _journal.Write("StoppingHost", _expected.Canonical, "Custom avatar preserved; requesting graceful host close.");
                 _shutdownRequested = true;
                 _host.StopGracefully();
-                _journal.Write("Deploying", _expected.Canonical, "Host closed; running extracted NoStart update with full backup.");
+                _journal.Write("Deploying", _expected.Canonical, "Host closed; running extracted NoStart update with automatic full backup.");
                 _writesStarted = true;
-                UpdateScriptRunner.Run(packageRoot, Path.Combine(_workRoot, "backup"));
-                FileOperations.RestoreAvatar(_workRoot);
+                UpdateScriptRunner.Run(_paths, packageRoot, _autoBackupDirectory);
+                FileOperations.RestoreAvatar(_paths, _workRoot);
                 _journal.Write("StartingHost", _expected.Canonical, "Deployment and avatar restore completed; starting updated host.");
                 _host.Start();
                 HealthChecker.WaitUntilHealthy(_expected.Canonical);
-                _journal.Write("Succeeded", _expected.Canonical, "Updated host passed all bounded health checks.");
+                _healthSucceeded = true;
+                BackupRetention.MarkSuccessful(_paths, _autoBackupDirectory, _expected.Canonical);
+                BackupRetention.PruneSuccessful(_paths, 5);
+                _journal.Write("Succeeded", _expected.Canonical, "Updated host healthy; automatic backup marked successful and retention applied.");
                 return 0;
             }
             catch (Exception ex)
             {
                 string detail = SafeDetail(ex);
+                if (_healthSucceeded)
+                {
+                    _journal.Write("PostSuccessFailed", _expected.Canonical, detail + " Host remains healthy; no rollback after housekeeping failure.");
+                    return 1;
+                }
                 if (_writesStarted) return RecoverAfterWrites(detail);
                 if (_shutdownRequested && !_host.IsRunning())
                 {
@@ -77,13 +91,13 @@ namespace TipBotUpdater
         {
             try
             {
-                _journal.Write("RollingBack", _expected.Canonical, originalDetail + " Restoring data and TipBot together from full backup.");
+                _journal.Write("RollingBack", _expected.Canonical, originalDetail + " Restoring data and TipBot together from automatic full backup.");
                 _host.StopGracefully();
-                string oldVersion = RollbackOperations.ReadBackupVersion(_workRoot);
-                RollbackOperations.RestoreDataAndTipBot(_workRoot);
+                string oldVersion = RollbackOperations.ReadBackupVersion(_paths, _autoBackupDirectory);
+                RollbackOperations.RestoreDataAndTipBot(_paths, _workRoot, _autoBackupDirectory);
                 _host.Start();
                 HealthChecker.WaitUntilHealthy(oldVersion);
-                _journal.Write("FailedRolledBack", _expected.Canonical, originalDetail + " Old host restored and healthy.");
+                _journal.Write("FailedRolledBack", _expected.Canonical, originalDetail + " Old host restored and healthy; failed backup retained.");
             }
             catch (Exception recovery)
             {

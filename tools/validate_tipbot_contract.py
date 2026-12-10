@@ -81,9 +81,10 @@ for needle, label in [
     ("MaxOutboxAttempts = 5", "five-attempt cap"),
     ('InvokeEngine(GetEngine(), "Backup", BackupDirectory, 10)', "online core backup with retention"),
     ("ExceptionDispatchInfo.Capture(ex.InnerException).Throw()", "reflection exception unwrapping"),
-    (r'C:\Streamer.bot\TipBot', "fixed runtime root"),
-    (r'@"\data\tipbot.db"', "fixed database path"),
-    (r'@"\config\settings.json"', "fixed configuration path"),
+    ('private static readonly string AppRoot = ResolveAppRoot();', "derived host AppRoot"),
+    ('Path.Combine(AppRoot, "TipBot")', "derived TipBot runtime root"),
+    ('Path.Combine(RuntimeRoot, "data", "tipbot.db")', "derived database path"),
+    ('Path.Combine(InstallRoot, "backups", "sqlite")', "new SQLite backup root"),
 ]:
     require(needle, label)
 
@@ -345,7 +346,7 @@ for project_name in ("AdapterSyntaxValidation.csproj", "WrapperSyntaxValidation.
 
 patch_script = (ROOT / "tools" / "patch_live_central_reflection.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
     "ensure_host_closed()",
     "codecs.BOM_UTF8",
     "os.replace(temporary, ACTIONS)",
@@ -386,8 +387,8 @@ print("Central explicitly loads native SQLite, managed SQLite, then TipBot; refl
 print("All eight wrappers are minimal one-dispatch actions without LoadFrom/reflection: OK")
 combined_patch_script = (ROOT / "tools" / "patch_live_commands_and_chat.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
-    r'Path(r"C:\Streamer.bot\data\commands.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\commands.json")',
     "ensure_host_closed()",
     "central_patch.load_new_code()",
     'OLD_TIP_ALIASES = "!tip\\n!тип\\n!t"',
@@ -426,8 +427,8 @@ print("Combined closed-host two-file patch, exact command/trigger IDs and dispos
 print("Response argument handoff, per-response sanitized Info bot/broadcaster diagnostics and native empty-message guard are enforced by static/runtime-smoke contracts: OK")
 admin_patch = (ROOT / "tools" / "patch_live_admin_grant.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
-    r'Path(r"C:\Streamer.bot\data\commands.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\commands.json")',
     "ensure_host_closed()", "central_patch.load_new_code()",
     "a25d6603-0b4d-515c-96b5-e5280b3453c5",
     "47375fb2-b039-539d-874c-23e290e78eac",
@@ -452,7 +453,7 @@ print("Admin role/message/rawInput parsing without input0, paid-only transaction
 print("Closed-host admin two-file patch, native Start/permissions/trigger and fixture contracts: OK")
 da_patch_script = (ROOT / "tools" / "patch_live_da_oauth.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
     "ensure_host_closed()",
     "install.patched.sb.sha256",
     'ACTION_NAME = "-- DonationAlerts Code"',
@@ -478,7 +479,7 @@ for needle in ("EXPECTED_PATCHED_SOURCE_SHA256", "Patched integration.cs SHA256 
 
 combined_fix_patch = (ROOT / "tools" / "patch_live_roles_bot_alert.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
     "ensure_host_closed()", "central_patch.load_new_code()", "da_patch.load_new_action()",
     "pre-tipbot-roles-bot-alert-",
     'ADMIN_ID = "a25d6603-0b4d-515c-96b5-e5280b3453c5"',
@@ -534,7 +535,7 @@ if native_response_count != 3:
 
 native_patch = (ROOT / "tools" / "patch_live_native_chat.py").read_text(encoding="utf-8-sig")
 for needle in (
-    r'Path(r"C:\Streamer.bot\data\actions.json")',
+    r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
     "ensure_host_closed()", "central_patch.load_new_code()", "len(live[\"actions\"]) != 13",
     "!= 13", "CURRENT_WRAPPERS", "native_response_guard", "native_chat_response",
     "before_redacted != after_redacted", "write_json_atomic(ACTIONS, expected)",
@@ -664,7 +665,7 @@ for needle in (
     if needle not in updater:
         raise SystemExit("Missing one-click PowerShell updater safety contract: " + needle)
 for needle in (
-    "TemporaryDirectory", "semantic diff", "second run was not byte-idempotent",
+    "TemporaryDirectory", "semantic diff", "second normal update was not byte-idempotent",
     "checksum mismatch", "wrong deterministic ID/name", "host lock exists",
 ):
     if needle not in updater_test:

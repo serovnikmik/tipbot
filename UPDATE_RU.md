@@ -1,5 +1,7 @@
 # Обновление TipBot для друга
 
+> **Переход со старой установки `C:\Streamer.bot` на TipStreamers.bot v2.0.0 выполняется одной командой:** `powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\update_tipbot.ps1" -Migrate`. Полная инструкция — `MIGRATE_RU.md`. Старый host останется нетронутым. Для уже мигрированной v2 используйте обычное обновление ниже без `-Migrate`.
+
 Используйте этот файл, если TipBot уже был установлен ранее. Для первой установки нужен `START_HERE_RU.md`.
 
 ## Что сохранится

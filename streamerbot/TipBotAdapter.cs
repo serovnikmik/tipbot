@@ -13,14 +13,17 @@ using System.Text;
 // method collection owns the explicit load boundary inside its host AppDomain.
 public class CPHInline
 {
-    private const string RuntimeRoot = @"C:\Streamer.bot\TipBot";
-    private const string DatabasePath = RuntimeRoot + @"\data\tipbot.db";
-    private const string ConfigPath = RuntimeRoot + @"\config\settings.json";
-    private const string BackupDirectory = RuntimeRoot + @"\backups";
-    private const string ManagedSqlitePath = RuntimeRoot + @"\bin\System.Data.SQLite.dll";
-    private const string TipBotAssemblyPath = RuntimeRoot + @"\bin\TipBot.dll";
-    private const string NativeSqlitePath = RuntimeRoot + @"\bin\e_sqlite3.dll";
-    private const string AvatarCacheDirectory = RuntimeRoot + @"\data\avatars";
+    private static readonly string AppRoot = ResolveAppRoot();
+    private static readonly string InstallRoot = ResolveInstallRoot(AppRoot);
+    private static readonly string RuntimeRoot = Path.Combine(AppRoot, "TipBot");
+    private static readonly string DatabasePath = Path.Combine(RuntimeRoot, "data", "tipbot.db");
+    private static readonly string ConfigPath = Path.Combine(RuntimeRoot, "config", "settings.json");
+    private static readonly string BackupDirectory = Path.Combine(InstallRoot, "backups", "sqlite");
+    private static readonly string ManagedSqlitePath = Path.Combine(RuntimeRoot, "bin", "System.Data.SQLite.dll");
+    private static readonly string TipBotAssemblyPath = Path.Combine(RuntimeRoot, "bin", "TipBot.dll");
+    private static readonly string NativeSqlitePath = Path.Combine(RuntimeRoot, "bin", "e_sqlite3.dll");
+    private static readonly string AvatarCacheDirectory = Path.Combine(RuntimeRoot, "data", "avatars");
+    private static readonly string UpdaterExePath = Path.Combine(InstallRoot, "updater", "TipBotUpdater.exe");
     private const int OverlayPort = 18765;
     private const int MaxOutboxAttempts = 5;
     private const int MaxAdminGrantAmount = 1000000;
@@ -322,7 +325,7 @@ public class CPHInline
         }
         catch (Exception ex) { return LogFailure("local overlay startup", ex); }
 
-        CPH.LogInfo("TipBot initialized from its fixed runtime root. Starting persisted outbox recovery.");
+        CPH.LogInfo("TipBot initialized from AppDomain-derived app/runtime roots. Starting persisted outbox recovery.");
         try { DispatchPending(engine, 100); }
         catch (Exception ex) { LogFailure("startup outbox recovery; scheduled retry remains available", ex); }
         return true;
@@ -341,8 +344,26 @@ public class CPHInline
         }
         catch (Exception ex)
         {
-            return LogFailure("online backup; check C:\\Streamer.bot\\TipBot\\backups and disk space", ex);
+            return LogFailure("online backup; check " + BackupDirectory + " and disk space", ex);
         }
+    }
+
+    private static string ResolveAppRoot()
+    {
+        string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+            throw new InvalidOperationException("The host AppDomain has no application base directory.");
+        string fullPath = Path.GetFullPath(baseDirectory.Trim());
+        string root = Path.GetPathRoot(fullPath);
+        if (string.Equals(fullPath, root, StringComparison.OrdinalIgnoreCase)) return fullPath;
+        return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static string ResolveInstallRoot(string appRoot)
+    {
+        DirectoryInfo parent = Directory.GetParent(appRoot);
+        if (parent == null) throw new InvalidOperationException("The host app directory has no install-root parent.");
+        return parent.FullName;
     }
 
     private static Type GetEngineType()
@@ -372,7 +393,7 @@ public class CPHInline
         {
             if (_engine != null) return _engine;
             Type engineType = GetEngineType();
-            Directory.CreateDirectory(RuntimeRoot + @"\data");
+            Directory.CreateDirectory(Path.Combine(RuntimeRoot, "data"));
             Directory.CreateDirectory(BackupDirectory);
             Type configurationType = engineType.Assembly.GetType("TipBot.TipBotConfiguration", true);
             object settings = InvokeStatic(configurationType, "Load", ConfigPath);
@@ -518,7 +539,7 @@ public class CPHInline
             Type type = GetEngineType().Assembly.GetType("TipBot.LocalOverlayService", true);
             Func<string, string, string> resolver = ResolveAvatarUrl;
             _overlayService = Activator.CreateInstance(type,
-                new object[] { engine, RuntimeRoot, AvatarCacheDirectory, resolver, OverlayPort });
+                new object[] { engine, RuntimeRoot, AvatarCacheDirectory, resolver, OverlayPort, UpdaterExePath });
             return _overlayService;
         }
     }

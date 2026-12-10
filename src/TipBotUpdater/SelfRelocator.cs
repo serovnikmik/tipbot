@@ -25,11 +25,11 @@ namespace TipBotUpdater
 
     public static class SelfRelocator
     {
-        public static RelocationPlan CreatePlan(string expectedVersion, string updatesRoot)
+        public static RelocationPlan CreatePlan(string expectedVersion, string installRoot)
         {
             StableVersion version = StableVersion.Parse(expectedVersion);
-            string root = Path.GetFullPath(updatesRoot);
-            string work = Path.Combine(root, Guid.NewGuid().ToString("D"));
+            InstallPaths paths = InstallPaths.FromInstallRoot(installRoot);
+            string work = Path.Combine(paths.UpdatesRoot, Guid.NewGuid().ToString("D"));
             return new RelocationPlan(work, Path.Combine(work, "runner", "TipBotUpdater.exe"), version.Canonical);
         }
 
@@ -50,9 +50,9 @@ namespace TipBotUpdater
             return result.ToString();
         }
 
-        internal static int RelocateAndExit(string sourceExe, string expectedVersion)
+        internal static int RelocateAndExit(InstallPaths paths, string sourceExe, string expectedVersion)
         {
-            RelocationPlan plan = CreatePlan(expectedVersion, UpdatePaths.UpdatesRoot);
+            RelocationPlan plan = CreatePlan(expectedVersion, paths.InstallRoot);
             Directory.CreateDirectory(Path.GetDirectoryName(plan.RunnerPath));
             string temporary = plan.RunnerPath + ".tmp";
             File.Copy(sourceExe, temporary, false);
@@ -72,18 +72,6 @@ namespace TipBotUpdater
             return 0;
         }
 
-        internal static void ValidateRunner(string workRoot, string currentExe)
-        {
-            string work = Path.GetFullPath(workRoot).TrimEnd(Path.DirectorySeparatorChar);
-            string updates = Path.GetFullPath(UpdatePaths.UpdatesRoot).TrimEnd(Path.DirectorySeparatorChar);
-            if (!string.Equals(Path.GetDirectoryName(work), updates, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateException("Runner work directory is outside the fixed update root.");
-            Guid id;
-            if (!Guid.TryParseExact(Path.GetFileName(work), "D", out id))
-                throw new UpdateException("Runner work directory name is invalid.");
-            string expectedExe = Path.Combine(work, "runner", "TipBotUpdater.exe");
-            if (!string.Equals(Path.GetFullPath(currentExe), expectedExe, StringComparison.OrdinalIgnoreCase))
-                throw new UpdateException("Runner executable is not in its relocated directory.");
-        }
+
     }
 }

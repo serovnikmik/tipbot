@@ -5,19 +5,19 @@ namespace TipBotUpdater
 {
     internal static class RollbackOperations
     {
-        internal static string ReadBackupVersion(string workRoot)
+        internal static string ReadBackupVersion(InstallPaths paths, string autoBackupDirectory)
         {
-            string sb = Path.Combine(workRoot, "backup", "TipBot", "streamerbot", "tipbot.sb");
-            return PackageVerifier.ReadSbVersion(sb);
+            string backup = ValidateAutoBackupDirectory(paths, autoBackupDirectory);
+            return PackageVerifier.ReadSbVersion(Path.Combine(backup, "TipBot", "streamerbot", "tipbot.sb"));
         }
 
-        internal static void RestoreDataAndTipBot(string workRoot)
+        internal static void RestoreDataAndTipBot(InstallPaths paths, string workRoot, string autoBackupDirectory)
         {
-            string backup = Path.Combine(workRoot, "backup");
+            string backup = ValidateAutoBackupDirectory(paths, autoBackupDirectory);
             string backupData = Path.Combine(backup, "data");
             string backupTipBot = Path.Combine(backup, "TipBot");
             if (!Directory.Exists(backupData) || !Directory.Exists(backupTipBot))
-                throw new UpdateException("Full data and TipBot backup is missing.");
+                throw new UpdateException("Full data and TipBot auto backup is missing.");
             string staging = Path.Combine(workRoot, "rollback-new");
             string old = Path.Combine(workRoot, "rollback-old");
             string incomplete = Path.Combine(workRoot, "rollback-incomplete");
@@ -28,7 +28,7 @@ namespace TipBotUpdater
             string stagedTipBot = Path.Combine(staging, "TipBot");
             FileOperations.CopyDirectory(backupData, stagedData);
             FileOperations.CopyDirectory(backupTipBot, stagedTipBot);
-            string stagedAvatar = Path.Combine(stagedTipBot, UpdatePaths.AvatarRelativePath);
+            string stagedAvatar = Path.Combine(stagedTipBot, InstallPaths.AvatarRelativePath);
             Directory.CreateDirectory(Path.GetDirectoryName(stagedAvatar));
             File.Copy(FileOperations.PreservedAvatarPath(workRoot), stagedAvatar, true);
             Directory.CreateDirectory(old);
@@ -36,27 +36,27 @@ namespace TipBotUpdater
             bool dataOld = false, tipBotOld = false, dataNew = false, tipBotNew = false;
             try
             {
-                MoveRequired(UpdatePaths.DataRoot, Path.Combine(old, "data"));
+                MoveRequired(paths.DataRoot, Path.Combine(old, "data"));
                 dataOld = true;
-                MoveRequired(UpdatePaths.TipBotRoot, Path.Combine(old, "TipBot"));
+                MoveRequired(paths.TipBotRoot, Path.Combine(old, "TipBot"));
                 tipBotOld = true;
-                Directory.Move(stagedData, UpdatePaths.DataRoot);
+                Directory.Move(stagedData, paths.DataRoot);
                 dataNew = true;
-                Directory.Move(stagedTipBot, UpdatePaths.TipBotRoot);
+                Directory.Move(stagedTipBot, paths.TipBotRoot);
                 tipBotNew = true;
             }
             catch (Exception original)
             {
                 try
                 {
-                    if (tipBotNew && Directory.Exists(UpdatePaths.TipBotRoot))
-                        Directory.Move(UpdatePaths.TipBotRoot, Path.Combine(incomplete, "TipBot"));
-                    if (dataNew && Directory.Exists(UpdatePaths.DataRoot))
-                        Directory.Move(UpdatePaths.DataRoot, Path.Combine(incomplete, "data"));
+                    if (tipBotNew && Directory.Exists(paths.TipBotRoot))
+                        Directory.Move(paths.TipBotRoot, Path.Combine(incomplete, "TipBot"));
+                    if (dataNew && Directory.Exists(paths.DataRoot))
+                        Directory.Move(paths.DataRoot, Path.Combine(incomplete, "data"));
                     if (tipBotOld && Directory.Exists(Path.Combine(old, "TipBot")))
-                        Directory.Move(Path.Combine(old, "TipBot"), UpdatePaths.TipBotRoot);
+                        Directory.Move(Path.Combine(old, "TipBot"), paths.TipBotRoot);
                     if (dataOld && Directory.Exists(Path.Combine(old, "data")))
-                        Directory.Move(Path.Combine(old, "data"), UpdatePaths.DataRoot);
+                        Directory.Move(Path.Combine(old, "data"), paths.DataRoot);
                 }
                 catch (Exception compensation)
                 {
@@ -65,6 +65,15 @@ namespace TipBotUpdater
                 }
                 throw new UpdateException("Rollback swap failed; original live directories were restored.", original);
             }
+        }
+
+        private static string ValidateAutoBackupDirectory(InstallPaths paths, string autoBackupDirectory)
+        {
+            string backup = Path.GetFullPath(autoBackupDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            if (!string.Equals(Path.GetDirectoryName(backup), paths.AutoBackupsRoot, StringComparison.OrdinalIgnoreCase) ||
+                !BackupRetention.IsRecognizedDirectoryName(Path.GetFileName(backup)))
+                throw new UpdateException("Rollback backup is outside the recognized automatic backup root.");
+            return backup;
         }
 
         private static void MoveRequired(string source, string destination)

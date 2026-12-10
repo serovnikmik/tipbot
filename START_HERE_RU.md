@@ -52,13 +52,13 @@ Python, Visual Studio, .NET SDK и компилятор для готового 
 1. Распакуйте Streamer.bot так, чтобы исполняемый файл находился именно здесь:
 
    ```text
-   C:\Streamer.bot\Streamer.bot.exe
+   C:\TipStreamers.bot\app\Streamer.bot.exe
    ```
 
 2. Не используйте OneDrive, Google Drive или сетевую папку.
 3. Запустите `Streamer.bot.exe` один раз и завершите его первоначальную настройку.
 
-Путь `C:\Streamer.bot` обязателен: он используется внутри готовой конфигурации.
+Путь `C:\TipStreamers.bot\app` обязателен: он используется внутри готовой конфигурации.
 
 ---
 
@@ -108,10 +108,10 @@ Python, Visual Studio, .NET SDK и компилятор для готового 
 
 ## 5. Распаковать пакет и скопировать файлы бота
 
-**Простыми словами:** «выполнить deploy» означает просто **скопировать готовые файлы TipBot в правильные папки внутри `C:\Streamer.bot`**. Программировать или собирать код не придётся. Для копирования уже подготовлен небольшой PowerShell-скрипт.
+**Простыми словами:** «выполнить deploy» означает просто **скопировать готовые файлы TipBot в правильные папки внутри `C:\TipStreamers.bot\app`**. Программировать или собирать код не придётся. Для копирования уже подготовлен небольшой PowerShell-скрипт.
 
 1. Распакуйте `TipBot-friend-release.zip` в отдельное место, например на рабочий стол. У вас появится папка `TipBot`.
-2. Не распаковывайте ZIP прямо поверх `C:\Streamer.bot`.
+2. Не распаковывайте ZIP прямо поверх `C:\TipStreamers.bot\app`.
 3. Если Streamer.bot уже использовался, сделайте его обычный Backup.
 4. Полностью закройте Streamer.bot, чтобы он не мешал замене файлов.
 5. Откройте распакованную папку `TipBot`. Внутри должны быть папки `bin`, `assets`, `tools`, `streamerbot` и другие.
@@ -119,13 +119,13 @@ Python, Visual Studio, .NET SDK и компилятор для готового 
 7. Скопируйте эту команду целиком, вставьте в PowerShell и нажмите Enter:
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\deploy_tipbot.ps1" -SkipBuild
+   powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\deploy_tipbot.ps1" -SkipBuild -InstallUpdater
    ```
 
 8. Дождитесь сообщения:
 
    ```text
-   TipBot deployed to C:\Streamer.bot\TipBot
+   TipBot deployed to C:\TipStreamers.bot\app\TipBot
    ```
 
 Это и есть весь deploy: файлы скопированы. Скрипт не скачивает код, ничего не компилирует и не требует Visual Studio или Python. Если Streamer.bot запущен, скрипт специально остановится с ошибкой — закройте Streamer.bot и повторите команду.
@@ -150,7 +150,7 @@ Python, Visual Studio, .NET SDK и компилятор для готового 
 После deploy рабочий файл настроек находится здесь:
 
 ```text
-C:\Streamer.bot\TipBot\config\settings.json
+C:\TipStreamers.bot\app\TipBot\config\settings.json
 ```
 
 Откройте его Блокнотом. Найдите строку:
@@ -167,14 +167,14 @@ C:\Streamer.bot\TipBot\config\settings.json
 
 Кавычки, запятую и остальные строки не трогайте. Сохраните именно файл `settings.json`, без дополнительного расширения `.txt`.
 
-В распакованном ZIP также есть шаблон `TipBot\config\settings.json`, но после deploy бот читает **рабочую копию из `C:\Streamer.bot\TipBot\config`**. Менять нужно её.
+В распакованном ZIP также есть шаблон `TipBot\config\settings.json`, но после deploy бот читает **рабочую копию из `C:\TipStreamers.bot\app\TipBot\config`**. Менять нужно её.
 
 ### `rakiyana_avatar_icon.png` — картинка стримера справа
 
 Картинка стримера хранится отдельно от имени. После deploy рабочий файл находится здесь:
 
 ```text
-C:\Streamer.bot\TipBot\assets\rakiyana_avatar_icon.png
+C:\TipStreamers.bot\app\TipBot\assets\rakiyana_avatar_icon.png
 ```
 
 В комплект входит картинка с надписью RAKIYANA. Замените её своей PNG-картинкой:
@@ -184,7 +184,7 @@ C:\Streamer.bot\TipBot\assets\rakiyana_avatar_icon.png
 - согласитесь на замену старого файла;
 - рекомендуемый размер — примерно **220×124 px** или такие же широкие пропорции.
 
-Исходный шаблон также лежит в ZIP как `TipBot\assets\rakiyana_avatar_icon.png`, но для рабочего оверлея важна копия в `C:\Streamer.bot\TipBot\assets`.
+Исходный шаблон также лежит в ZIP как `TipBot\assets\rakiyana_avatar_icon.png`, но для рабочего оверлея важна копия в `C:\TipStreamers.bot\app\TipBot\assets`.
 
 `streamerName` меняет только текст и **не заменяет картинку автоматически**. Поэтому нужно изменить обе вещи: и settings.json, и PNG.
 
@@ -530,10 +530,10 @@ http://127.0.0.1:18765/overlay
 
 ## Безопасность и персональные данные
 
-- Не отправляйте никому `C:\Streamer.bot\data`, `auth.db`, OAuth-токены, OBS password или свою ссылку DonationAlerts Alerts.
+- Не отправляйте никому `C:\TipStreamers.bot\app\data`, `auth.db`, OAuth-токены, OBS password или свою ссылку DonationAlerts Alerts.
 - После начала работы не добавляйте в общий ZIP `tipbot.db`, папку `backups`, avatar cache или логи.
 - Передавать другому человеку нужно только исходный `TipBot-friend-release.zip`.
 - Локальные порты 18765 и 8554 не нужно открывать в роутере или пробрасывать в интернет.
-- Автоматические копии SQLite создаются в `C:\Streamer.bot\TipBot\backups`; хранятся последние 10.
+- Автоматические копии SQLite создаются в `C:\TipStreamers.bot\backups\sqlite`; хранятся последние 10.
 - Типы и донаты используют независимые источники, поэтому единая строгая очередь между донатом и типом не гарантируется.
 - При аварии между показом типа и подтверждением завершения возможен повторный показ после восстановления.

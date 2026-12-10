@@ -20,9 +20,9 @@ from pathlib import Path
 import patch_live_central_reflection as central_patch
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-COMMANDS = Path(r"C:\Streamer.bot\data\commands.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+COMMANDS = Path(r"C:\TipStreamers.bot\app\data\commands.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 CENTRAL = central_patch.CENTRAL
 WRAPPERS = central_patch.WRAPPERS
 REQUIRED_HOST_TRIGGERS = {"TipBot Chat Message", "TipBot Donation", "TipBot Startup"}

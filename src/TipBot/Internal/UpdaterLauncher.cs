@@ -15,16 +15,13 @@ namespace TipBot.Internal
 
     internal static class UpdaterLauncher
     {
-        internal const string UpdaterPath = @"C:\Streamer.bot\TipBot\updater\TipBotUpdater.exe";
-        internal const string UpdaterWorkingDirectory = @"C:\Streamer.bot\TipBot\updater";
-
         private static readonly Func<string, bool> DefaultFileExists = File.Exists;
         private static readonly Func<ProcessStartInfo, bool> DefaultProcessStarter = StartProcess;
         private static Func<string, bool> _fileExists = DefaultFileExists;
         private static Func<ProcessStartInfo, bool> _processStarter = DefaultProcessStarter;
         private static int _applyStarted;
 
-        internal static UpdaterLaunchOutcome Apply(string version)
+        internal static UpdaterLaunchOutcome Apply(string updaterExePath, string version)
         {
             if (Interlocked.CompareExchange(ref _applyStarted, 1, 0) != 0)
                 return UpdaterLaunchOutcome.AlreadyRunning;
@@ -32,12 +29,16 @@ namespace TipBot.Internal
             bool launched = false;
             try
             {
-                if (!_fileExists(UpdaterPath)) return UpdaterLaunchOutcome.MissingUpdater;
+                string canonicalPath;
+                string workingDirectory;
+                if (!TryCanonicalUpdaterPath(updaterExePath, out canonicalPath, out workingDirectory))
+                    return UpdaterLaunchOutcome.LaunchFailed;
+                if (!_fileExists(canonicalPath)) return UpdaterLaunchOutcome.MissingUpdater;
                 var startInfo = new ProcessStartInfo
                 {
-                    FileName = UpdaterPath,
+                    FileName = canonicalPath,
                     Arguments = version,
-                    WorkingDirectory = UpdaterWorkingDirectory,
+                    WorkingDirectory = workingDirectory,
                     UseShellExecute = false
                 };
                 launched = _processStarter(startInfo);
@@ -68,6 +69,31 @@ namespace TipBot.Internal
             _fileExists = DefaultFileExists;
             _processStarter = DefaultProcessStarter;
             Interlocked.Exchange(ref _applyStarted, 0);
+        }
+
+        private static bool TryCanonicalUpdaterPath(string suppliedPath, out string canonicalPath,
+            out string workingDirectory)
+        {
+            canonicalPath = null;
+            workingDirectory = null;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(suppliedPath) || !Path.IsPathRooted(suppliedPath)) return false;
+                string fullPath = Path.GetFullPath(suppliedPath);
+                if (!string.Equals(suppliedPath, fullPath, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(Path.GetFileName(fullPath), "TipBotUpdater.exe", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                workingDirectory = Path.GetDirectoryName(fullPath);
+                if (string.IsNullOrWhiteSpace(workingDirectory)
+                    || !string.Equals(new DirectoryInfo(workingDirectory).Name, "updater", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                canonicalPath = fullPath;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool StartProcess(ProcessStartInfo startInfo)

@@ -178,3 +178,10 @@ The preparation script injects host base classes and unique class names only int
 - The net48 x64 updater relocates outside deploy roots, revalidates the candidate, verifies SHA256/manifest/package safety, gracefully closes host, preserves custom avatar, runs the existing backup/deploy/actions patch, restarts and checks health. Rollback restores data+TipBot together.
 - Full core suite: **133 passed / 0 failed / 0 skipped**. Separate updater suite: **12 passed / 0 failed / 0 skipped**; updater build has 0 warnings/errors and x64 PE verified. No live update or external download was executed during tests.
 - `tipbot.sb` SHA256 `91a153bbbb1b5c4574711e2e2fea215dff7dac3e24989d0a7865df76676aa4c1`.
+
+## TipStreamers.bot v2.0.0 migration validation
+
+- Runtime and updater paths derive from InstallRoot/app; no production C:\Streamer.bot dependency remains. SQLite backups move to backups/sqlite with retention 10.
+- External updater writes work files to updates, successful automatic backups to backups/updates with newest-five retention, and journals to logs. Failed/manual/SQLite/foreign/reparse entries are not pruned. Rollback restores app data+TipBot together.
+- Disposable migration fixture copied a fake legacy host atomically, preserved auth/db/settings/custom assets, limited semantic actions diff, copied newest 10 SQLite backups and left source byte-identical. Repeat migration, wrong checksum and wrong IDs are refused. Normal updates are byte-idempotent and do not replace root updater.
+- Core suite: **133 passed**. Updater suite: **18 passed**. New AppDomain host smoke and PowerShell parser pass. Live migration has not been run during offline validation.

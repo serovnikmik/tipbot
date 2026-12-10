@@ -20,9 +20,9 @@ from adapter_isolation import validate_minimal_wrapper
 from patch_live_commands_and_chat import write_json_atomic
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-COMMANDS = Path(r"C:\Streamer.bot\data\commands.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+COMMANDS = Path(r"C:\TipStreamers.bot\app\data\commands.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 ADMIN_ACTION_NAME = "TipBot Admin Grant"
 ADMIN_ACTION_ID = "a25d6603-0b4d-515c-96b5-e5280b3453c5"
 ADMIN_SUBACTION_ID = "42136e14-afe3-5646-9bfc-adeb86de6de7"

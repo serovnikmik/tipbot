@@ -7,6 +7,10 @@ namespace TipBotUpdater
 {
     internal sealed class HostController
     {
+        private readonly InstallPaths _paths;
+
+        internal HostController(InstallPaths paths) { _paths = paths; }
+
         internal bool IsRunning() { return FindExactProcesses().Count != 0; }
 
         internal void StopGracefully()
@@ -25,7 +29,7 @@ namespace TipBotUpdater
                 foreach (Process process in processes)
                 {
                     if (process.HasExited) continue;
-                    int remaining = UpdatePaths.HostStopTimeoutMilliseconds - (int)Math.Min(int.MaxValue, elapsed.ElapsedMilliseconds);
+                    int remaining = UpdateSettings.HostStopTimeoutMilliseconds - (int)Math.Min(int.MaxValue, elapsed.ElapsedMilliseconds);
                     if (remaining <= 0 || !process.WaitForExit(remaining))
                         throw new UpdateException("Streamer.bot did not close within the bounded graceful wait.");
                 }
@@ -36,19 +40,19 @@ namespace TipBotUpdater
 
         internal void Start()
         {
-            if (!File.Exists(UpdatePaths.HostExe)) throw new UpdateException("Exact Streamer.bot executable is missing.");
+            if (!File.Exists(_paths.HostExe)) throw new UpdateException("Exact Streamer.bot executable is missing.");
             if (IsRunning()) return;
             ProcessStartInfo start = new ProcessStartInfo
             {
-                FileName = UpdatePaths.HostExe,
-                WorkingDirectory = UpdatePaths.HostRoot,
+                FileName = _paths.HostExe,
+                WorkingDirectory = _paths.AppRoot,
                 UseShellExecute = true
             };
             using (Process process = Process.Start(start))
                 if (process == null) throw new UpdateException("Unable to start the exact Streamer.bot host.");
         }
 
-        private static List<Process> FindExactProcesses()
+        private List<Process> FindExactProcesses()
         {
             List<Process> result = new List<Process>();
             foreach (Process process in Process.GetProcessesByName("Streamer.bot"))
@@ -58,7 +62,7 @@ namespace TipBotUpdater
                     string path;
                     try { path = Path.GetFullPath(process.MainModule.FileName); }
                     catch (Exception ex) { throw new UpdateException("Cannot verify a Streamer.bot process path.", ex); }
-                    if (string.Equals(path, UpdatePaths.HostExe, StringComparison.OrdinalIgnoreCase)) result.Add(process);
+                    if (string.Equals(path, _paths.HostExe, StringComparison.OrdinalIgnoreCase)) result.Add(process);
                     else process.Dispose();
                 }
                     catch { process.Dispose(); throw; }
@@ -69,16 +73,22 @@ namespace TipBotUpdater
 
     internal static class UpdateScriptRunner
     {
-        internal static void Run(string packageRoot, string backupRoot)
+        internal static string BuildArguments(InstallPaths paths, string script, string backupRoot)
+        {
+            return "-NoProfile -ExecutionPolicy Bypass -File " + SelfRelocator.QuoteArgument(script) +
+                   " -InstallRoot " + SelfRelocator.QuoteArgument(paths.InstallRoot) +
+                   " -NoStart -BackupRoot " + SelfRelocator.QuoteArgument(backupRoot);
+        }
+
+        internal static void Run(InstallPaths paths, string packageRoot, string backupRoot)
         {
             string script = Path.Combine(packageRoot, "tools", "update_tipbot.ps1");
-            if (!File.Exists(UpdatePaths.PowerShellExe) || !File.Exists(script))
+            if (!File.Exists(UpdateSettings.PowerShellExe) || !File.Exists(script))
                 throw new UpdateException("Fixed PowerShell or extracted update script is missing.");
             ProcessStartInfo start = new ProcessStartInfo
             {
-                FileName = UpdatePaths.PowerShellExe,
-                Arguments = "-NoProfile -ExecutionPolicy Bypass -File " + SelfRelocator.QuoteArgument(script) +
-                            " -NoStart -BackupRoot " + SelfRelocator.QuoteArgument(backupRoot),
+                FileName = UpdateSettings.PowerShellExe,
+                Arguments = BuildArguments(paths, script, backupRoot),
                 WorkingDirectory = packageRoot,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -93,7 +103,7 @@ namespace TipBotUpdater
                 if (!process.Start()) throw new UpdateException("Unable to start the extracted update script.");
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
-                if (!process.WaitForExit(UpdatePaths.UpdateScriptTimeoutMilliseconds))
+                if (!process.WaitForExit(UpdateSettings.UpdateScriptTimeoutMilliseconds))
                 {
                     try { process.Kill(); } catch { }
                     process.WaitForExit();

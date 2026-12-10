@@ -23,8 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 IMPORT = ROOT / "streamerbot" / "install.patched.sb"
 IMPORT_SHA256 = ROOT / "streamerbot" / "install.patched.sb.sha256"
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 ACTION_NAME = "-- DonationAlerts Code"
 CODE_NAME = "DonationAlert Method Collection"
 

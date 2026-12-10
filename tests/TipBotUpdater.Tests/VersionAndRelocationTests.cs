@@ -39,9 +39,10 @@ namespace TipBotUpdater.Tests
         {
             using (DisposableDirectory temp = new DisposableDirectory())
             {
-                string updates = System.IO.Path.Combine(temp.Path, "TipBot-updates");
-                RelocationPlan first = SelfRelocator.CreatePlan("1.2.3", updates);
-                RelocationPlan second = SelfRelocator.CreatePlan("1.2.3", updates);
+                string installRoot = System.IO.Path.Combine(temp.Path, "TipStreamers.bot");
+                RelocationPlan first = SelfRelocator.CreatePlan("1.2.3", installRoot);
+                RelocationPlan second = SelfRelocator.CreatePlan("1.2.3", installRoot);
+                Assert.Equal(System.IO.Path.Combine(installRoot, "updates"), System.IO.Path.GetDirectoryName(first.WorkRoot));
                 Assert.True(first.WorkRoot != second.WorkRoot, "Relocation work directory is not unique.");
                 Assert.Equal(first.RunnerPath, System.IO.Path.Combine(first.WorkRoot, "runner", "TipBotUpdater.exe"));
                 Assert.True(first.RunnerArguments.StartsWith("--runner \"", StringComparison.Ordinal), "Runner arguments are not quoted.");

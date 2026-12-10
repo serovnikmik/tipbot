@@ -6,7 +6,8 @@ import shutil
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 WORK = TOOLS / "obj" / "HostLoaderSmoke"
-RUNTIME = WORK / "runtime"
+APP_ROOT = WORK / "runtime"
+RUNTIME = APP_ROOT / "TipBot"
 RELEASE = ROOT / "src" / "TipBot" / "bin" / "x64" / "Release" / "net48"
 
 if WORK.parent != TOOLS / "obj" or WORK.name != "HostLoaderSmoke":
@@ -23,11 +24,12 @@ shutil.copytree(ROOT / "admin", RUNTIME / "admin")
 shutil.copytree(ROOT / "assets", RUNTIME / "assets")
 
 source = (ROOT / "streamerbot" / "TipBotAdapter.cs").read_text(encoding="utf-8-sig")
-runtime_line = 'private const string RuntimeRoot = @"C:\\Streamer.bot\\TipBot";'
-replacement = 'private const string RuntimeRoot = @"' + str(RUNTIME) + '";'
-if source.count(runtime_line) != 1 or source.count("public class CPHInline") != 1:
+app_root_line = "private static readonly string AppRoot = ResolveAppRoot();"
+replacement = 'private static readonly string AppRoot = @"' + str(APP_ROOT) + '";'
+if source.count(app_root_line) != 1 or source.count("public class CPHInline") != 1:
     raise SystemExit("Unexpected central adapter shape for smoke preparation")
-source = source.replace(runtime_line, replacement, 1).replace(
+source = source.replace(app_root_line, replacement, 1).replace(
     "public class CPHInline", "public class CPHInline_TipBotAdapterSmoke : CPHHostBase", 1)
 (WORK / "TipBotAdapterSmoke.cs").write_text(source, encoding="utf-8", newline="\n")
 print("Prepared smoke-only central copy and real net48 DLL/config runtime:", RUNTIME)
+print("Smoke AppRoot:", APP_ROOT)

@@ -4,7 +4,7 @@
 
 Локальный Windows-бот начисляет зрителям бесплатные и платные «типы», списывает их командами чата и показывает **`ник_пользователя типнул RAKIYANA`** в собственном loopback HTML-оверлее OBS. Донаты DonationAlerts остаются в прежней интеграции. Имя стримера и правила начисления настраиваются.
 
-> На основном компьютере локальный overlay уже развёрнут в `C:\Streamer.bot` и назначен источнику OBS **`Типы`**. Для нового компьютера само наличие ZIP не означает, что импорт, OAuth или OBS уже настроены. Не запускайте развёртывание поверх работающего Streamer.bot и не переносите другу `auth.db`, токены или личный профиль.
+> На основном компьютере локальный overlay уже развёрнут в `C:\TipStreamers.bot\app` и назначен источнику OBS **`Типы`**. Для нового компьютера само наличие ZIP не означает, что импорт, OAuth или OBS уже настроены. Не запускайте развёртывание поверх работающего Streamer.bot и не переносите другу `auth.db`, токены или личный профиль.
 
 ## 1. Назначение и архитектура
 
@@ -39,7 +39,7 @@ OBS connection 0 (признак эфира) ─────────┘     
 На компьютере оператора нужны:
 
 1. Windows x64, **.NET Framework 4.8**, **Streamer.bot 1.0.7**, OBS Studio.
-2. Streamer.bot, развёрнутый в записываемой локальной папке **`C:\Streamer.bot`** (не синхронизируемый сетевой/облачный каталог). Пути TipBot зафиксированы в адаптерах; менять их только в settings нельзя.
+2. Streamer.bot, развёрнутый в записываемой локальной папке **`C:\TipStreamers.bot\app`** (не синхронизируемый сетевой/облачный каталог). Адаптер выводит пути относительно `app`: TipBot находится в `app\TipBot`, backups — в соседнем `backups`, updater — в `updater`.
 3. Подключённые в Streamer.bot Twitch **broadcaster** и **Bot Account**. Перед установкой аргумента `%tipBotResponse%` C# вызывает `CPH.TwitchGetBot()` и `CPH.TwitchGetBroadcaster()` и пишет в Info sanitized `TipBot response diagnostic: bot-ready=true/false` и `broadcaster-ready=true/false` (login только при доступной identity), чтобы сопоставить каждый native response с точным guard state; отправку выполняют native **Twitch → Chat → Send Message to Channel** subactions (`type=10`) с `useBot=true`, `fallback=false`, без pin. Перед проверкой переаутентифицируйте Bot Account и убедитесь, что его авторизация актуальна и содержит scope **`user:write:chat`**. Офлайн-проверка подтверждает только deterministic native-схему и guard: фактическую отправку от bot нужно проверить отдельным live-тестом. При startup до outbox recovery адаптер вызывает `CPH.TwitchGetBot()` и пишет sanitized `bot-ready`/`login`: `false` означает, что bot-only sends завершатся до Helix; `true` подтверждает лишь доступность identity/login, но не token/scope/Helix/native send. `broadcaster-ready=false` также означает ранний выход native send даже при отправке от bot; `true` подтверждает только доступность broadcaster identity/login. Эти флаги не описывают **EventSub**: подключение, subscriptions и доставка событий независимы и могут работать при `false` либо быть неисправны при `true`. Диагностика не отправляет сообщения/токены и логирует исключения только по типу.
 4. OBS WebSocket, настроенный как соединение **0** в Streamer.bot, и запущенный OBS во время начисления ежедневных типов.
 5. DonationAlerts с основной валютой аккаунта **RUB** и его Alerts Browser Source в OBS для донатов. Для типов создаётся отдельный локальный Browser Source (раздел 8); Custom Alerts variation для типов больше не используется.
@@ -50,15 +50,20 @@ OBS connection 0 (признак эфира) ─────────┘     
 
 | Назначение | Путь |
 |---|---|
-| DLL | `C:\Streamer.bot\TipBot\bin\TipBot.dll`, `System.Data.SQLite.dll`, `e_sqlite3.dll` |
-| Настройки | `C:\Streamer.bot\TipBot\config\settings.json` |
-| БД | `C:\Streamer.bot\TipBot\data\tipbot.db` |
-| Online backups | `C:\Streamer.bot\TipBot\backups` |
-| Overlay/assets | `C:\Streamer.bot\TipBot\overlay`, `C:\Streamer.bot\TipBot\assets` |
-| Admin panel | `C:\Streamer.bot\TipBot\admin\index.html`, URL `/admin` на том же loopback port |
-| Avatar cache | `C:\Streamer.bot\TipBot\data\avatars\<twitchUserId>.png` |
+| DLL | `C:\TipStreamers.bot\app\TipBot\bin\TipBot.dll`, `System.Data.SQLite.dll`, `e_sqlite3.dll` |
+| Настройки | `C:\TipStreamers.bot\app\TipBot\config\settings.json` |
+| БД | `C:\TipStreamers.bot\app\TipBot\data\tipbot.db` |
+| Online backups | `C:\TipStreamers.bot\backups\sqlite` |
+| Overlay/assets | `C:\TipStreamers.bot\app\TipBot\overlay`, `C:\TipStreamers.bot\app\TipBot\assets` |
+| Admin panel | `C:\TipStreamers.bot\app\TipBot\admin\index.html`, URL `/admin` на том же loopback port |
+| Avatar cache | `C:\TipStreamers.bot\app\TipBot\data\avatars\<twitchUserId>.png` |
+| Root updater | `C:\TipStreamers.bot\updater\TipBotUpdater.exe` |
+| Update/manual backups | `C:\TipStreamers.bot\backups\updates`, `backups\manual` |
+| Update work/logs | `C:\TipStreamers.bot\updates`, `C:\TipStreamers.bot\logs` |
 
-`e_sqlite3.dll` — нативная x64 библиотека: она копируется в `bin`, но не добавляется как managed reference. Все три DLL находятся только в изолированном `C:\Streamer.bot\TipBot\bin`. Центральный адаптер загружает native SQLite → managed SQLite → TipBot по абсолютным путям и использует только reflection; wrappers assemblies не загружают. **Копии в `C:\Streamer.bot` или `C:\Streamer.bot\dlls` не нужны и не входят в deployment.**
+Общий корень `C:\TipStreamers.bot` содержит соседние `app`, `updater`, `backups`, `updates` и `logs`. Обычный update меняет только `app`; root updater и backups не перезаписываются. Update backups хранят последние 5, SQLite — последние 10, manual не удаляются автоматически.
+
+`e_sqlite3.dll` — нативная x64 библиотека: она копируется в `bin`, но не добавляется как managed reference. Все три DLL находятся только в изолированном `C:\TipStreamers.bot\app\TipBot\bin`. Центральный адаптер загружает native SQLite → managed SQLite → TipBot по абсолютным путям и использует только reflection; wrappers assemblies не загружают. **Копии в `C:\TipStreamers.bot\app` или `C:\TipStreamers.bot\app\dlls` не нужны и не входят в deployment.**
 
 ## 3. Что находится в friend ZIP
 
@@ -133,11 +138,11 @@ python tools/package_friend_release.py --verify
 
 Для проверки воспроизводимости запустите упаковку дважды при неизменных входах: имя, байты ZIP и SHA256 должны совпасть. Timestamps ZIP фиксированы, порядок entries и `MANIFEST.sha256` отсортированы.
 
-## 5. Безопасное развёртывание в `C:\Streamer.bot`
+## 5. Безопасное развёртывание в `C:\TipStreamers.bot\app`
 
 ### Из исходного проекта
 
-1. Сделайте резервную копию профиля Streamer.bot штатным **Backup** и дополнительно сохраните его `data` при закрытой программе. Отдельно сохраните существующие `C:\Streamer.bot\TipBot\config` и `data`, если они есть.
+1. Сделайте резервную копию профиля Streamer.bot штатным **Backup** и дополнительно сохраните его `data` при закрытой программе. Отдельно сохраните существующие `C:\TipStreamers.bot\app\TipBot\config` и `data`, если они есть.
 2. **Оператор сам полностью закрывает Streamer.bot** и проверяет, что окно/host завершён. Скрипт никогда не останавливает и не запускает host; при обнаружении процесса он завершится с ошибкой.
 3. Из корня проекта выполните:
 
@@ -204,7 +209,7 @@ python tools/patch_live_admin_grant.py
 python tools/patch_live_central_reflection.py
 ```
 
-Скрипт дважды проверяет отсутствие `Streamer.bot.exe` и lock file, сверяет SHA256 нового `tipbot.sb`, схему `C:\Streamer.bot\data\actions.json`, точные deterministic IDs/names девяти TipBot actions и central subAction, command triggers (включая `TipBot Admin Grant`), а также наличие существующих host triggers на Chat Message/Donation/Startup. Он сохраняет byte-копию `actions.json.pre-tipbot-central-reflection-<timestamp>.bak`, меняет **только `byteCode` и `references` центрального `TipBot Code` плюс `byteCode` всех восьми wrappers**, атомарно пишет JSON с UTF-8 BOM и повторно проверяет все поля и неизменные counts actions/queues/triggers. Disposable fixture подтверждает поддержку текущего профиля с **15 actions/15 triggers**: admin action/command metadata, оба exact diagnostic actions/subactions/triggers, существующий DonationAlerts native response, все три TipBot native type-10 response subactions и empty guards, commands, timers, queues и вся текущая конфигурация сохраняются byte-for-byte. Сам patch не изменяет `commands.json`, triggers, queues, timers или центральный DonationAlerts code. Уже обновлённый код допускается (идемпотентный повтор). После успешного patch запустите host и выполните smoke-тест; DLL остаются только в изолированном `TipBot\bin`. Не запускайте patch при работающем host.
+Скрипт дважды проверяет отсутствие `Streamer.bot.exe` и lock file, сверяет SHA256 нового `tipbot.sb`, схему `C:\TipStreamers.bot\app\data\actions.json`, точные deterministic IDs/names девяти TipBot actions и central subAction, command triggers (включая `TipBot Admin Grant`), а также наличие существующих host triggers на Chat Message/Donation/Startup. Он сохраняет byte-копию `actions.json.pre-tipbot-central-reflection-<timestamp>.bak`, меняет **только `byteCode` и `references` центрального `TipBot Code` плюс `byteCode` всех восьми wrappers**, атомарно пишет JSON с UTF-8 BOM и повторно проверяет все поля и неизменные counts actions/queues/triggers. Disposable fixture подтверждает поддержку текущего профиля с **15 actions/15 triggers**: admin action/command metadata, оба exact diagnostic actions/subactions/triggers, существующий DonationAlerts native response, все три TipBot native type-10 response subactions и empty guards, commands, timers, queues и вся текущая конфигурация сохраняются byte-for-byte. Сам patch не изменяет `commands.json`, triggers, queues, timers или центральный DonationAlerts code. Уже обновлённый код допускается (идемпотентный повтор). После успешного patch запустите host и выполните smoke-тест; DLL остаются только в изолированном `TipBot\bin`. Не запускайте patch при работающем host.
 
 ### Offline-patch только DonationAlerts OAuth listener
 
@@ -224,7 +229,7 @@ python tools/patch_live_da_oauth.py
 python tools/patch_live_roles_bot_alert.py
 ```
 
-Скрипт дважды проверяет закрытый host, SHA256 обоих deterministic imports и точные IDs. Он создаёт `actions.json.pre-tipbot-roles-bot-alert-<timestamp>.bak`, обновляет TipBot central `byteCode`/`references`, **все восемь** TipBot wrapper `byteCode` и DonationAlerts central `byteCode`. Больше ничего не меняется: каждый ID, trigger, command, native permission, timer, queue и unrelated field сохраняются, `commands.json` не открывается для записи. Запись атомарна (UTF-8 BOM), полностью проверяется после завершения; повторный запуск идемпотентен. Тест `tools/test_roles_bot_alert_patch.py` выполняется только на disposable fixture, не на live `C:\Streamer.bot`.
+Скрипт дважды проверяет закрытый host, SHA256 обоих deterministic imports и точные IDs. Он создаёт `actions.json.pre-tipbot-roles-bot-alert-<timestamp>.bak`, обновляет TipBot central `byteCode`/`references`, **все восемь** TipBot wrapper `byteCode` и DonationAlerts central `byteCode`. Больше ничего не меняется: каждый ID, trigger, command, native permission, timer, queue и unrelated field сохраняются, `commands.json` не открывается для записи. Запись атомарна (UTF-8 BOM), полностью проверяется после завершения; повторный запуск идемпотентен. Тест `tools/test_roles_bot_alert_patch.py` выполняется только на disposable fixture, не на live `C:\TipStreamers.bot\app`.
 
 После patch всё равно нужны live-проверки: broadcaster/moderator/viewer для `!датьтипы`, переаутентифицированный Bot Account с `user:write:chat` и видимый ответ, а также реальный pending custom alert в OBS/Last alerts.
 
@@ -331,19 +336,19 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 | `keywords` | Регистронезависимые отдельные whitespace-delimited токены. `тип` подходит, `типография` и `тип,` — нет. Каждый элемент — одно слово без пробелов. |
 | `busyTimeoutMilliseconds` | SQLite busy timeout, по умолчанию 5000 мс. |
 
-Файл читается один раз при инициализации. После изменения `C:\Streamer.bot\TipBot\config\settings.json` **перезапустите Streamer.bot**. Не храните в этом JSON пароли, access/refresh tokens или OAuth client secrets.
+Файл читается один раз при инициализации. После изменения `C:\TipStreamers.bot\app\TipBot\config\settings.json` **перезапустите Streamer.bot**. Не храните в этом JSON пароли, access/refresh tokens или OAuth client secrets.
 
 ## 11. Backup и восстановление
 
 ### Что создаётся автоматически
 
-- Timer `TipBot Online Backup` каждые 6 часов вызывает SQLite online backup в `C:\Streamer.bot\TipBot\backups`.
+- Timer `TipBot Online Backup` каждые 6 часов вызывает SQLite online backup в `C:\TipStreamers.bot\backups\sqlite`.
 - Каждый `tipbot-*.db` проходит `PRAGMA integrity_check` и `PRAGMA foreign_key_check`; хранятся последние **10** копий. Не копируйте активную БД простым файловым копированием вместо этого механизма.
 - Эти копии содержат балансы и историю, но **не заменяют backup профиля Streamer.bot** и не содержат его OAuth `auth.db`.
 
 ### Перед обновлением
 
-При закрытом Streamer.bot скопируйте в отдельное защищённое место его профиль `C:\Streamer.bot\data`, а также `C:\Streamer.bot\TipBot\data\tipbot.db` и `config\settings.json`. Дополнительно оставьте последний проверенный online backup. Не помещайте эти копии в friend ZIP.
+При закрытом Streamer.bot скопируйте в отдельное защищённое место его профиль `C:\TipStreamers.bot\app\data`, а также `C:\TipStreamers.bot\app\TipBot\data\tipbot.db` и `config\settings.json`. Дополнительно оставьте последний проверенный online backup. Не помещайте эти копии в friend ZIP.
 
 ### Восстановить балансы TipBot
 
@@ -375,7 +380,7 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 | Симптом | Что проверить |
 |---|---|
 | Host запущен, deploy отказывается | Это защита. Оператор закрывает Streamer.bot сам; не завершайте процесс скриптом принудительно. |
-| Центральный C# не компилируется | У `TipBot Code` только framework references `mscorlib`/`System`/`System.Core`, без TipBot/System.Data.SQLite/Microsoft.CSharp; исходник reflection-only. Три runtime DLL лежат в `C:\Streamer.bot\TipBot\bin`, платформа x64/.NET Framework 4.8. У wrappers только `mscorlib` и один named-method dispatch. |
+| Центральный C# не компилируется | У `TipBot Code` только framework references `mscorlib`/`System`/`System.Core`, без TipBot/System.Data.SQLite/Microsoft.CSharp; исходник reflection-only. Три runtime DLL лежат в `C:\TipStreamers.bot\app\TipBot\bin`, платформа x64/.NET Framework 4.8. У wrappers только `mscorlib` и один named-method dispatch. |
 | `FileNotFoundException` для TipBot/SQLite при named-method `CPH.ExecuteMethod` | Обновите центральный code/references и восемь wrappers из нового `tipbot.sb` либо при закрытом host запустите `python tools/patch_live_central_reflection.py`. Центральный адаптер сам загружает absolute native `e_sqlite3.dll` → `System.Data.SQLite.dll` → `TipBot.dll` в своём AppDomain; wrapper `LoadFrom` больше не используется. Копирование DLL в корень/`dlls` не требуется; после исправления перезапустите host. |
 | Нет startup/БД | Binding **Core → Streamer.bot Started** на `TipBot Startup`; settings существует и валиден; каталоги `data`/`backups` доступны на запись. |
 | Нет видимого ответа на `!скокатипов`/`!tip` | Центральный `SendChat` должен перед установкой `tipBotResponse` писать Info `TipBot response diagnostic` с bot-ready/broadcaster-ready и login только для nonnull identity; на Tip/Balance/Admin Grant после wrapper должны стоять native empty-guard и `type=10` с `%tipBotResponse%`, `useBot=true`, `fallback=false`. Примените `patch_live_native_chat.py` при закрытом host. Переаутентифицируйте configured **Bot Account**, проверьте актуальный scope `user:write:chat` и подключение. `broadcaster-ready=false` также блокирует native send до Helix даже для bot. Успешный tip намеренно не отправляет chat response. |
@@ -396,7 +401,7 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 
 ## 14. Безопасность и передача другу
 
-- Передавайте **только сгенерированный `deploy\TipBot-friend-release.zip`** и его SHA256, желательно checksum по независимому каналу. Не архивируйте `C:\Streamer.bot\data` или весь live profile.
+- Передавайте **только сгенерированный `deploy\TipBot-friend-release.zip`** и его SHA256, желательно checksum по независимому каналу. Не архивируйте `C:\TipStreamers.bot\app\data` или весь live profile.
 - Никогда не передавайте `auth.db`, access/refresh tokens, OAuth codes, личные global variables, `tipbot.db`, backups и logs. Не публикуйте их в чате, screenshots или issue. Token в upstream/patch используется интеграцией внутри host и не помещается в TipBot settings.
 - Друг распаковывает чистый ZIP, меняет `streamerName` в `config\settings.json`, развёртывает с `-SkipBuild`, импортирует оба `.sb` в заданном порядке и создаёт пять bindings. Затем включает `!da_connect`/`!da_start` **только для Broadcaster**, **сам подключает свои Twitch broadcaster/bot accounts и сам выполняет `!da_connect` для своего DonationAlerts**. Авторизация на компьютере владельца не переносится.
 - На компьютере друга должны быть его OBS connection 0, его RUB DonationAlerts и отдельный Browser Source для обычных донатных alerts. Типы используют локальный `Типы` Browser Source; Custom Alerts variation и загрузка звука типов в DonationAlerts больше не нужны. Часовой пояс настраивать в JSON не нужно: используется локальная дата его Windows.

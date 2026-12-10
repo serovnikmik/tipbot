@@ -17,14 +17,15 @@ namespace TipBotUpdater
                 {
                     StableVersion.Parse(args[0]);
                     if (!File.Exists(currentExe)) throw new UpdateException("Current updater executable is missing.");
-                    return SelfRelocator.RelocateAndExit(currentExe, args[0]);
+                    InstallPaths paths = InstallPaths.FromInitialUpdater(currentExe);
+                    return SelfRelocator.RelocateAndExit(paths, currentExe, args[0]);
                 }
                 if (args.Length == 3 && string.Equals(args[0], "--runner", StringComparison.Ordinal))
                 {
                     StableVersion expected = StableVersion.Parse(args[2]);
                     string workRoot = Path.GetFullPath(args[1]);
-                    SelfRelocator.ValidateRunner(workRoot, currentExe);
-                    return new UpdateCoordinator(workRoot, expected).Run();
+                    InstallPaths paths = InstallPaths.FromRunner(workRoot, currentExe);
+                    return new UpdateCoordinator(paths, workRoot, expected).Run();
                 }
                 Console.Error.WriteLine("Usage: TipBotUpdater.exe <expectedVersion>");
                 return 2;

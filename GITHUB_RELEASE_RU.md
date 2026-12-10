@@ -64,3 +64,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\update_tipbot.ps1"
 - реальные avatar cache и global variables.
 
 SHA256 и MANIFEST проверяют целостность пакета. Они не являются независимой цифровой подписью издателя: не публикуйте assets из непроверенных источников.
+
+## Важно для v2.0.0
+
+Архитектура v2 переезжает в `C:\TipStreamers.bot`. Updater от v1.4.0 жёстко связан со старым root и не может выполнить эту миграцию автоматически.
+
+Поэтому сначала выполните ручную миграцию на основном компьютере через `update_tipbot.ps1 -Migrate`. Только после успешной проверки нового host публикуйте stable Release v2.0.0. До ручной миграции не публикуйте v2.0.0 как latest stable. Для друга используется тот же ZIP и `MIGRATE_RU.md`.

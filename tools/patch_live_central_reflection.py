@@ -25,8 +25,8 @@ from adapter_isolation import validate_central_isolation, validate_minimal_wrapp
 ROOT = Path(__file__).resolve().parent.parent
 IMPORT = ROOT / "streamerbot" / "tipbot.sb"
 IMPORT_SHA256 = ROOT / "streamerbot" / "tipbot.sb.sha256"
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 MSCORLIB = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll"
 FRAMEWORK = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 CENTRAL_REFERENCES = [MSCORLIB, FRAMEWORK + r"\System.dll", FRAMEWORK + r"\System.Core.dll"]

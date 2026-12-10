@@ -41,9 +41,9 @@ def validate_central_isolation(source: str) -> None:
     for required in (
         "private static object _engine;",
         "private static Type _engineType;",
-        'private const string ManagedSqlitePath = RuntimeRoot + @"\\bin\\System.Data.SQLite.dll";',
-        'private const string TipBotAssemblyPath = RuntimeRoot + @"\\bin\\TipBot.dll";',
-        'private const string NativeSqlitePath = RuntimeRoot + @"\\bin\\e_sqlite3.dll";',
+        'private static readonly string ManagedSqlitePath = Path.Combine(RuntimeRoot, "bin", "System.Data.SQLite.dll");',
+        'private static readonly string TipBotAssemblyPath = Path.Combine(RuntimeRoot, "bin", "TipBot.dll");',
+        'private static readonly string NativeSqlitePath = Path.Combine(RuntimeRoot, "bin", "e_sqlite3.dll");',
         "LoadLibrary(NativeSqlitePath)",
         'Assembly.LoadFrom(ManagedSqlitePath)',
         'Assembly.LoadFrom(TipBotAssemblyPath)',

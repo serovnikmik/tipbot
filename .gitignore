@@ -1,4 +1,3 @@
-# Build/test outputs
 **/bin/
 **/obj/
 **/packages/
@@ -7,8 +6,6 @@
 TestResults/
 .dotnet-home/
 .nuget/
-
-# Generated releases and local diagnostics
 /deploy/
 /logs/
 /release_repo/
@@ -17,8 +14,6 @@ TestResults/
 *.log
 *.bak
 *.tmp
-
-# Runtime state and secrets
 .env
 .env.*
 **/auth.db

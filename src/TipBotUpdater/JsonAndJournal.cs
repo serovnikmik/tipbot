@@ -44,16 +44,20 @@ namespace TipBotUpdater
 
     internal sealed class UpdateJournal
     {
-        private readonly string _workRoot;
         private readonly string _journalPath;
         private readonly string _statusPath;
+        private readonly string _logJournalPath;
+        private readonly string _logStatusPath;
         private readonly JavaScriptSerializer _serializer = new JavaScriptSerializer();
 
-        internal UpdateJournal(string workRoot)
+        internal UpdateJournal(InstallPaths paths, string workRoot)
         {
-            _workRoot = workRoot;
             _journalPath = Path.Combine(workRoot, "journal.log");
             _statusPath = Path.Combine(workRoot, "status.json");
+            string id = Path.GetFileName(workRoot.TrimEnd(Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(paths.LogsRoot);
+            _logJournalPath = Path.Combine(paths.LogsRoot, "TipBotUpdater-" + id + ".journal.log");
+            _logStatusPath = Path.Combine(paths.LogsRoot, "TipBotUpdater-" + id + ".status.json");
         }
 
         internal void Write(string state, string expectedVersion, string detail)
@@ -61,6 +65,7 @@ namespace TipBotUpdater
             string clean = Sanitize(detail);
             string line = DateTime.UtcNow.ToString("O") + " " + Sanitize(state) + " " + clean + Environment.NewLine;
             File.AppendAllText(_journalPath, line, new UTF8Encoding(false));
+            File.AppendAllText(_logJournalPath, line, new UTF8Encoding(false));
             Dictionary<string, object> status = new Dictionary<string, object>
             {
                 { "state", Sanitize(state) },
@@ -68,7 +73,9 @@ namespace TipBotUpdater
                 { "updatedUtc", DateTime.UtcNow.ToString("O") },
                 { "detail", clean }
             };
-            WriteAtomic(_statusPath, _serializer.Serialize(status));
+            string json = _serializer.Serialize(status);
+            WriteAtomic(_statusPath, json);
+            WriteAtomic(_logStatusPath, json);
         }
 
         private static string Sanitize(string value)

@@ -23,11 +23,12 @@ public sealed class SmokeReport
 
 public sealed class RemoteSmokeRunner : MarshalByRefObject
 {
-    public SmokeReport Run(string runtimeRoot, int defaultDomainId)
+    public SmokeReport Run(string appRoot, int defaultDomainId)
     {
         if (AppDomain.CurrentDomain.Id == defaultDomainId)
             throw new InvalidOperationException("Central adapter did not execute in a separate AppDomain.");
-        string database = Path.Combine(runtimeRoot, "data", "tipbot.db");
+        string tipBotRoot = Path.Combine(appRoot, "TipBot");
+        string database = Path.Combine(tipBotRoot, "data", "tipbot.db");
         CPHHost.Reset();
         CPHInline_TipBotAdapterSmoke adapter = new CPHInline_TipBotAdapterSmoke();
         if (adapter.Execute()) throw new InvalidOperationException("Standalone central Execute must return false.");
@@ -50,8 +51,8 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
 
         Assembly tipBot = LoadedAssembly("TipBot");
         Assembly sqlite = LoadedAssembly("System.Data.SQLite");
-        string expectedTipBot = Path.GetFullPath(Path.Combine(runtimeRoot, "bin", "TipBot.dll"));
-        string expectedSqlite = Path.GetFullPath(Path.Combine(runtimeRoot, "bin", "System.Data.SQLite.dll"));
+        string expectedTipBot = Path.GetFullPath(Path.Combine(tipBotRoot, "bin", "TipBot.dll"));
+        string expectedSqlite = Path.GetFullPath(Path.Combine(tipBotRoot, "bin", "System.Data.SQLite.dll"));
         if (!string.Equals(Path.GetFullPath(tipBot.Location), expectedTipBot, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(Path.GetFullPath(sqlite.Location), expectedSqlite, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Managed assemblies were not loaded from deployed-style bin.");
@@ -275,7 +276,8 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             throw new InvalidOperationException("Avatar session start/reuse/end semantics failed.");
 
         Require(adapter.OnlineBackup(), "OnlineBackup");
-        int backups = Directory.GetFiles(Path.Combine(runtimeRoot, "backups"), "tipbot-*.db").Length;
+        string backupDirectory = Path.Combine(Directory.GetParent(appRoot).FullName, "backups", "sqlite");
+        int backups = Directory.GetFiles(backupDirectory, "tipbot-*.db").Length;
         if (backups != 1) throw new InvalidOperationException("OnlineBackup did not create exactly one checked backup.");
         int responseDiagnostics = CPHHost.Logs.Count(line =>
             line.StartsWith("INFO: TipBot response diagnostic: bot-ready=", StringComparison.Ordinal));
@@ -389,8 +391,8 @@ public static class HostLoaderSmoke
 {
     public static int Main(string[] args)
     {
-        if (args.Length != 1) throw new ArgumentException("Usage: HostLoaderSmoke.exe <isolated-runtime-root>");
-        string runtimeRoot = Path.GetFullPath(args[0]);
+        if (args.Length != 1) throw new ArgumentException("Usage: HostLoaderSmoke.exe <isolated-app-root>");
+        string appRoot = Path.GetFullPath(args[0]);
         AssertDefaultDomainClean();
         AppDomain child = null;
         try
@@ -403,7 +405,7 @@ public static class HostLoaderSmoke
             child = AppDomain.CreateDomain("TipBotHostLoaderSmoke", null, setup);
             RemoteSmokeRunner runner = (RemoteSmokeRunner)child.CreateInstanceAndUnwrap(
                 typeof(RemoteSmokeRunner).Assembly.FullName, typeof(RemoteSmokeRunner).FullName);
-            SmokeReport report = runner.Run(runtimeRoot, AppDomain.CurrentDomain.Id);
+            SmokeReport report = runner.Run(appRoot, AppDomain.CurrentDomain.Id);
             AssertDefaultDomainClean();
             Console.WriteLine("Separate net48 AppDomain: OK (default {0}, child {1})",
                 AppDomain.CurrentDomain.Id, report.ChildDomainId);

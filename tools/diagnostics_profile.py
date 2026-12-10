@@ -17,9 +17,9 @@ from pathlib import Path
 import build_diagnostics_sb as diagnostic
 
 ROOT = Path(__file__).resolve().parent.parent
-ACTIONS = Path(r"C:\Streamer.bot\data\actions.json")
-COMMANDS = Path(r"C:\Streamer.bot\data\commands.json")
-HOST_LOCK = Path(r"C:\Streamer.bot\Streamer.bot.exe.lock")
+ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")
+COMMANDS = Path(r"C:\TipStreamers.bot\app\data\commands.json")
+HOST_LOCK = Path(r"C:\TipStreamers.bot\app\Streamer.bot.exe.lock")
 IMPORT = ROOT / "streamerbot" / "diagnostics.sb"
 IMPORT_SHA256 = ROOT / "streamerbot" / "diagnostics.sb.sha256"
 
