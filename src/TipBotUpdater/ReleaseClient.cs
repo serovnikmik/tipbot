@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 
@@ -23,8 +24,8 @@ namespace TipBotUpdater
             if (IsTrue(release, "draft") || IsTrue(release, "prerelease"))
                 throw new UpdateException("Latest GitHub release is not stable.");
             object assetsValue;
-            object[] assets = release.TryGetValue("assets", out assetsValue) ? assetsValue as object[] : null;
-            if (assets == null) throw new UpdateException("GitHub release assets are missing.");
+            IEnumerable assets = release.TryGetValue("assets", out assetsValue) ? assetsValue as IEnumerable : null;
+            if (assets == null || assetsValue is string) throw new UpdateException("GitHub release assets are missing.");
             string zipUrl = FindExactAsset(assets, expected.PackageFileName);
             string checksumUrl = FindExactAsset(assets, expected.ChecksumFileName);
             return new ReleaseDownload { ZipUrl = zipUrl, ChecksumUrl = checksumUrl };
@@ -36,7 +37,7 @@ namespace TipBotUpdater
             return value.TryGetValue(key, out item) && item is bool && (bool)item;
         }
 
-        private static string FindExactAsset(object[] assets, string name)
+        private static string FindExactAsset(IEnumerable assets, string name)
         {
             string result = null;
             foreach (object item in assets)

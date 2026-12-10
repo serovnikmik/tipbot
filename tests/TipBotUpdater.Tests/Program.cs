@@ -13,6 +13,7 @@ namespace TipBotUpdater.Tests
             {
                 Test("Stable versions are strict", VersionTests.StrictStable),
                 Test("Release tags and package names match exactly", VersionTests.NamesAndTags),
+                Test("GitHub ArrayList assets are recognized", ReleaseClientTests.GitHubArrayListAssets),
                 Test("Relocation plan uses an isolated GUID runner", RelocationTests.Plan),
                 Test("Windows process arguments are quoted", RelocationTests.Quoting),
                 Test("InstallRoot and v2 derived paths are exact", PathModelTests.DerivedPaths),
