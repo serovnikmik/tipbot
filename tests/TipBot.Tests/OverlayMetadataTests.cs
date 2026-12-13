@@ -9,7 +9,7 @@ namespace TipBot.Tests
     public sealed class OverlayMetadataTests : TestBase
     {
         [Test]
-        public void VersionOneRowsSurviveAdditiveVersionFourMigrationAndReopen()
+        public void VersionOneRowsSurviveAdditiveVersionFiveMigrationAndReopen()
         {
             File.Delete(DatabasePath);
             File.Delete(DatabasePath + "-wal");
@@ -41,8 +41,8 @@ PRAGMA user_version = 1;", connection)) command.ExecuteNonQuery();
 
             CreateEngine();
             CreateEngine();
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
             Assert.AreEqual(1, Count("users"));
             Assert.AreEqual(1, Count("outbox"));
             Assert.AreEqual(1, Count("daily_grants"));
@@ -52,6 +52,7 @@ PRAGMA user_version = 1;", connection)) command.ExecuteNonQuery();
             Assert.AreEqual(DBNull.Value, Scalar("SELECT user_color FROM outbox WHERE outbox_id = 7;"));
             Assert.AreEqual(DBNull.Value, Scalar("SELECT palette_index FROM outbox WHERE outbox_id = 7;"));
             Assert.AreEqual(DBNull.Value, Scalar("SELECT chat_color FROM users WHERE twitch_user_id = 'old-user';"));
+            Assert.AreEqual("", Scalar("SELECT admin_note FROM users WHERE twitch_user_id = 'old-user';"));
             Assert.AreEqual("0", Scalar("SELECT value FROM app_state WHERE key = 'tips_paused';"));
             OutboxItem old = Engine.GetPendingOutbox().Single();
             Assert.AreEqual(7, old.OutboxId);

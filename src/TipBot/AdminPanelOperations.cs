@@ -34,6 +34,7 @@ namespace TipBot
         public string DisplayName { get; set; }
         public long FreeBalance { get; set; }
         public long PaidBalance { get; set; }
+        public string Note { get; set; }
     }
 
     public sealed class AdminRecentTip
@@ -58,6 +59,32 @@ namespace TipBot
         public string RequestId { get; set; }
         public string TwitchUserId { get; set; }
         public int Delta { get; set; }
+    }
+
+    public sealed class AdminUserNoteRequest
+    {
+        public string RequestId { get; set; }
+        public string TwitchUserId { get; set; }
+        public string Note { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminUserNoteResult
+    {
+        [DataMember(Order = 1)] public AdminUserNoteOutcome Outcome { get; set; }
+        [DataMember(Order = 2)] public bool IsDuplicate { get; set; }
+        [DataMember(Order = 3)] public string TwitchUserId { get; set; }
+        [DataMember(Order = 4)] public string Login { get; set; }
+        [DataMember(Order = 5)] public string TargetDisplayName { get; set; }
+        [DataMember(Order = 6)] public long FreeBalance { get; set; }
+        [DataMember(Order = 7)] public long PaidBalance { get; set; }
+        [DataMember(Order = 8)] public string Note { get; set; }
+    }
+
+    public enum AdminUserNoteOutcome
+    {
+        Success,
+        UnknownUser
     }
 
     [DataContract]
@@ -107,7 +134,7 @@ WHERE event_type = 'donation' AND paid_delta > 0
                 };
 
                 using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
-SELECT twitch_user_id, login, display_name, free_balance, paid_balance FROM users
+SELECT twitch_user_id, login, display_name, free_balance, paid_balance, admin_note FROM users
 ORDER BY normalized_display_name, normalized_login, twitch_user_id;"))
                 using (SQLiteDataReader reader = command.ExecuteReader())
                 {
@@ -119,7 +146,8 @@ ORDER BY normalized_display_name, normalized_login, twitch_user_id;"))
                             Login = reader.GetString(1),
                             DisplayName = reader.GetString(2),
                             FreeBalance = reader.GetInt64(3),
-                            PaidBalance = reader.GetInt64(4)
+                            PaidBalance = reader.GetInt64(4),
+                            Note = reader.GetString(5)
                         });
                     }
                 }
@@ -198,6 +226,63 @@ UPDATE donations SET is_test = 1, test_marked_utc = COALESCE(test_marked_utc, $n
 WHERE donation_id = $id;",
                     SqliteDatabase.Parameter("$now", nowUtc), SqliteDatabase.Parameter("$id", id));
                 return updated == 1;
+            });
+        }
+
+        public const int MaxAdminUserNoteLength = 1000;
+
+        public AdminUserNoteResult SetAdminUserNote(AdminUserNoteRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            string requestId = Guard.Required(request.RequestId, "RequestId");
+            string userId = Guard.TwitchId(request.TwitchUserId);
+            foreach (char c in userId)
+                if (c < '0' || c > '9') throw new ArgumentException("TwitchUserId must be numeric.", "TwitchUserId");
+            if (request.Note == null) throw new ArgumentNullException("Note");
+            if (request.Note.Length > MaxAdminUserNoteLength)
+                throw new ArgumentOutOfRangeException("Note", "Admin user note must contain at most 1000 characters.");
+            if (request.Note.IndexOf('\0') >= 0)
+                throw new ArgumentException("Admin user note must not contain NUL characters.", "Note");
+            string nowUtc = TimeFormat.Utc(_clock.UtcNow);
+
+            return _database.Write(connection =>
+            {
+                AdminUserNoteResult duplicate;
+                if (EventStore.TryGet(connection, SqliteDatabase.AdminPanelNoteEvent, requestId, out duplicate))
+                {
+                    duplicate.IsDuplicate = true;
+                    return duplicate;
+                }
+
+                UserRecord user = UserStore.FindById(connection, userId);
+                AdminUserNoteResult result;
+                if (user == null)
+                {
+                    result = new AdminUserNoteResult
+                    {
+                        Outcome = AdminUserNoteOutcome.UnknownUser,
+                        TwitchUserId = userId,
+                        Note = request.Note
+                    };
+                }
+                else
+                {
+                    UserStore.UpdateNote(connection, userId, request.Note, nowUtc);
+                    user.Note = request.Note;
+                    result = new AdminUserNoteResult
+                    {
+                        Outcome = AdminUserNoteOutcome.Success,
+                        TwitchUserId = user.TwitchUserId,
+                        Login = user.Login,
+                        TargetDisplayName = user.DisplayName,
+                        FreeBalance = user.FreeBalance,
+                        PaidBalance = user.PaidBalance,
+                        Note = user.Note
+                    };
+                }
+
+                EventStore.Save(connection, SqliteDatabase.AdminPanelNoteEvent, requestId, result, nowUtc);
+                return result;
             });
         }
 

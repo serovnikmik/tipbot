@@ -21,6 +21,12 @@ import patch_live_central_reflection as contract  # noqa: E402
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
 OLD_CODE = "b2xkIGRpc3Bvc2FibGUgdjIgZml4dHVyZSBzb3VyY2U="
 HOST_TRIGGERS = {"TipBot Chat Message", "TipBot Donation", "TipBot Startup"}
+BIN_FILES = (
+    "TipBot.dll", "System.Data.SQLite.dll", "e_sqlite3.dll",
+    "System.Net.WebSockets.Client.dll", "System.Net.WebSockets.dll", "System.Runtime.Serialization.dll",
+    "System.Runtime.Serialization.Formatters.dll", "System.Runtime.Serialization.Json.dll",
+    "System.Runtime.Serialization.Primitives.dll", "System.Runtime.Serialization.Xml.dll",
+)
 PAYLOAD_FILES = (
     "overlay/index.html", "admin/index.html", "assets/tip-frame.png",
     "assets/tip-frame-empty.png", "assets/rakiyana_avatar_icon.png",
@@ -89,7 +95,7 @@ def make_package(root: Path) -> tuple[Path, Path]:
     shutil.copy2(import_source, import_path)
     shutil.copy2(import_source.with_name(import_source.name + ".sha256"),
                  import_path.with_name(import_path.name + ".sha256"))
-    for name in ("TipBot.dll", "System.Data.SQLite.dll", "e_sqlite3.dll"):
+    for name in BIN_FILES:
         path = package / "bin" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(("v2 package " + name).encode("ascii"))
@@ -102,6 +108,7 @@ def make_package(root: Path) -> tuple[Path, Path]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(("package default " + name).encode("utf-8"))
     write_json(package / "config" / "settings.json", {"package": "default"})
+    write_json(package / "config" / "extension.local.example.json", {"enabled": False})
     return tools / "update_tipbot.ps1", import_path
 
 
@@ -162,6 +169,7 @@ def make_legacy(root: Path, actions_document: dict) -> Path:
     (tipbot / "data" / "avatars").mkdir()
     (tipbot / "data" / "avatars" / "custom.png").write_bytes(b"custom avatar cache")
     write_json(tipbot / "config" / "settings.json", {"custom": "preserve me"})
+    write_json(tipbot / "config" / "extension.local.json", {"custom": "preserve extension"})
     (tipbot / "assets").mkdir()
     (tipbot / "assets" / "rakiyana_avatar_icon.png").write_bytes(b"custom broadcaster avatar")
     (tipbot / "assets" / "custom-asset.bin").write_bytes(b"custom asset survives deploy")
@@ -220,6 +228,10 @@ def main() -> None:
         assert (tipbot / "data" / "tipbot.db").read_bytes() == (
             legacy / "TipBot" / "data" / "tipbot.db").read_bytes()
         assert read_actions(tipbot / "config" / "settings.json") == {"custom": "preserve me"}
+        assert read_actions(tipbot / "config" / "extension.local.json") == {"custom": "preserve extension"}
+        assert read_actions(tipbot / "config" / "extension.local.example.json") == {"enabled": False}
+        for name in BIN_FILES:
+            assert (tipbot / "bin" / name).read_bytes() == ("v2 package " + name).encode("ascii")
         assert (tipbot / "assets" / "rakiyana_avatar_icon.png").read_bytes() == b"custom broadcaster avatar"
         assert (tipbot / "assets" / "custom-asset.bin").read_bytes() == b"custom asset survives deploy"
         assert (tipbot / "data" / "avatars" / "custom.png").read_bytes() == b"custom avatar cache"
@@ -264,6 +276,10 @@ def main() -> None:
         assert snapshot_tree(install / "updater") == root_updater_before
         assert (tipbot / "assets" / "rakiyana_avatar_icon.png").read_bytes() == b"custom broadcaster avatar"
         assert read_actions(tipbot / "config" / "settings.json") == {"custom": "preserve me"}
+        assert read_actions(tipbot / "config" / "extension.local.json") == {"custom": "preserve extension"}
+        assert read_actions(tipbot / "config" / "extension.local.example.json") == {"enabled": False}
+        for name in BIN_FILES:
+            assert (tipbot / "bin" / name).read_bytes() == ("v2 package " + name).encode("ascii")
         normal_backups = sorted(path for path in manual.iterdir() if path != migration_backup)
         assert len(normal_backups) == 1
         first_backup = normal_backups[0]

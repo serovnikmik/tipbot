@@ -1,0 +1,66 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: transparent;
+  color: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+.tip-control {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+}
+
+.tip-button {
+  width: 112px;
+  height: 50px;
+  flex: 0 0 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  opacity: .85;
+  background: url("../assets/tip-button-inactive-112x50.png") center / 112px 50px no-repeat;
+  transform: translateY(0);
+  transition: transform 90ms ease, opacity 120ms ease;
+}
+
+.tip-button:hover,
+.tip-button:focus-visible {
+  opacity: 1;
+  background-image: url("../assets/tip-button-active-112x50.png");
+}
+
+.tip-button:focus-visible {
+  outline: 3px solid #ffc35a;
+  outline-offset: 4px;
+}
+
+.tip-button:active:not(:disabled) {
+  background-image: url("../assets/tip-button-pressed-112x50.png");
+  transform: translateY(3px);
+  transition-duration: 35ms;
+}
+
+.tip-button:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.status {
+  width: 180px;
+  min-height: 30px;
+  margin: 7px 0 0;
+  color: #fff;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: center;
+  text-shadow: 0 1px 3px #000, 0 0 4px #000;
+}

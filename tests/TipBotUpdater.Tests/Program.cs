@@ -26,6 +26,7 @@ namespace TipBotUpdater.Tests
                 Test("Package embedded version must match", PackageTests.WrongVersion),
                 Test("Manifest tampering is rejected", PackageTests.ManifestTamper),
                 Test("Manifest file list is exact", PackageTests.ManifestExtraEntry),
+                Test("Manifest-consistent incomplete packages are rejected", PackageTests.MissingRequiredPayload),
                 Test("Streamer.bot sidecars are exact", PackageTests.BadSbSidecar),
                 Test("Traversal and Windows path tricks are rejected", PackageTests.UnsafePaths),
                 Test("Duplicate ZIP entries are rejected", PackageTests.Duplicates),

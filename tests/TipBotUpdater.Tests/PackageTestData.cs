@@ -10,6 +10,22 @@ namespace TipBotUpdater.Tests
 {
     internal static class PackageTestData
     {
+        internal static readonly string[] RequiredPayload =
+        {
+            "bin/TipBot.dll",
+            "bin/System.Data.SQLite.dll",
+            "bin/e_sqlite3.dll",
+            "bin/System.Net.WebSockets.Client.dll",
+            "bin/System.Net.WebSockets.dll",
+            "bin/System.Runtime.Serialization.dll",
+            "bin/System.Runtime.Serialization.Formatters.dll",
+            "bin/System.Runtime.Serialization.Json.dll",
+            "bin/System.Runtime.Serialization.Primitives.dll",
+            "bin/System.Runtime.Serialization.Xml.dll",
+            "config/settings.json",
+            "config/extension.local.example.json"
+        };
+
         internal static Dictionary<string, byte[]> ValidFiles(string version)
         {
             var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
@@ -20,6 +36,8 @@ namespace TipBotUpdater.Tests
                 { "streamerbot/install.patched.sb", Encoding.ASCII.GetBytes("install-test") },
                 { "streamerbot/tipbot.sb", MakeSb(version) }
             };
+            foreach (string name in RequiredPayload)
+                files.Add(name, Encoding.ASCII.GetBytes("required test payload: " + name + "\n"));
             AddSidecar(files, "streamerbot/install.patched.sb");
             AddSidecar(files, "streamerbot/tipbot.sb");
             string manifest = string.Join("", files.Keys.OrderBy(name => name, StringComparer.Ordinal)

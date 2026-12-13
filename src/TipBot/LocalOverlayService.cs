@@ -20,6 +20,7 @@ namespace TipBot
         public const int DefaultPort = 18765;
         public const int MaxActive = 4;
         public const int HoldMilliseconds = 9000;
+        private const int MaxAdminNoteBodyBytes = 4000;
         internal const string DefaultUpdaterExePath = @"C:\TipStreamers.bot\updater\TipBotUpdater.exe";
 
         private readonly object _sync = new object();
@@ -363,6 +364,12 @@ namespace TipBot
                 ProcessAdminPaid(context);
                 return;
             }
+            if (string.Equals(path, "/admin/api/user/note", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessAdminUserNote(context);
+                return;
+            }
             if (string.Equals(path, "/admin/api/update/status", StringComparison.Ordinal))
             {
                 if (!RequireMethod(context, "GET")) return;
@@ -462,11 +469,13 @@ namespace TipBot
 
             AdminPanelSnapshot snapshot = _engine.GetAdminPanelSnapshot(50);
             string login = "";
+            string note = "";
             foreach (AdminUserEntry user in snapshot.Users)
             {
                 if (string.Equals(user.TwitchUserId, result.TwitchUserId, StringComparison.Ordinal))
                 {
                     login = user.Login;
+                    note = user.Note;
                     break;
                 }
             }
@@ -481,10 +490,105 @@ namespace TipBot
                     DisplayName = result.TargetDisplayName,
                     FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
                     PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = note,
                     AvatarUrl = AdminAvatarUrl(result.TwitchUserId)
                 }
             };
             WriteAdminJson(context.Response, response, 200);
+        }
+
+        private void ProcessAdminUserNote(HttpListenerContext context)
+        {
+            string userId = context.Request.QueryString["userId"];
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            string note;
+            if (!ValidTwitchId(userId) || !Guid.TryParseExact(requestId, "D", out parsedRequestId)
+                || !TryReadAdminNote(context.Request, out note))
+            {
+                WriteAdminError(context.Response, 400,
+                    "A numeric userId, canonical requestId, and strict UTF-8 text/plain note body of at most 4000 bytes are required.");
+                return;
+            }
+            if (note.Length > TipBotEngine.MaxAdminUserNoteLength || note.IndexOf('\0') >= 0)
+            {
+                WriteAdminError(context.Response, 400, "Admin user note must contain at most 1000 characters and no NUL characters.");
+                return;
+            }
+
+            AdminUserNoteResult result = _engine.SetAdminUserNote(new AdminUserNoteRequest
+            {
+                TwitchUserId = userId,
+                RequestId = parsedRequestId.ToString("D"),
+                Note = note
+            });
+            if (result.Outcome == AdminUserNoteOutcome.UnknownUser)
+            {
+                WriteAdminError(context.Response, 404, "Unknown Twitch user.");
+                return;
+            }
+
+            WriteAdminJson(context.Response, new AdminUserNoteResponse
+            {
+                Ok = true,
+                Duplicate = result.IsDuplicate,
+                User = new AdminUserResponse
+                {
+                    TwitchUserId = result.TwitchUserId,
+                    Login = result.Login,
+                    DisplayName = result.TargetDisplayName,
+                    FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
+                    PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = result.Note,
+                    AvatarUrl = AdminAvatarUrl(result.TwitchUserId)
+                }
+            }, 200);
+        }
+
+        private static bool TryReadAdminNote(HttpListenerRequest request, out string note)
+        {
+            note = null;
+            if (!ValidAdminNoteContentType(request.ContentType) || request.ContentLength64 > MaxAdminNoteBodyBytes)
+                return false;
+
+            byte[] bytes;
+            using (var buffer = new MemoryStream())
+            {
+                var chunk = new byte[1024];
+                while (true)
+                {
+                    int remaining = MaxAdminNoteBodyBytes + 1 - (int)buffer.Length;
+                    if (remaining == 0) return false;
+                    int read = request.InputStream.Read(chunk, 0, Math.Min(chunk.Length, remaining));
+                    if (read <= 0) break;
+                    buffer.Write(chunk, 0, read);
+                    if (buffer.Length > MaxAdminNoteBodyBytes) return false;
+                }
+                bytes = buffer.ToArray();
+            }
+
+            try { note = new UTF8Encoding(false, true).GetString(bytes); }
+            catch (DecoderFallbackException) { return false; }
+            return true;
+        }
+
+        private static bool ValidAdminNoteContentType(string contentType)
+        {
+            if (string.IsNullOrEmpty(contentType)) return false;
+            string[] parts = contentType.Split(';');
+            if (!string.Equals(parts[0].Trim(), "text/plain", StringComparison.OrdinalIgnoreCase)) return false;
+            bool charsetSeen = false;
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string[] parameter = parts[i].Split(new[] { '=' }, 2);
+                if (parameter.Length != 2 || charsetSeen
+                    || !string.Equals(parameter[0].Trim(), "charset", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                string charset = parameter[1].Trim().Trim('"');
+                if (!string.Equals(charset, "utf-8", StringComparison.OrdinalIgnoreCase)) return false;
+                charsetSeen = true;
+            }
+            return true;
         }
 
         private AdminUpdateStatusResponse GetAdminUpdateStatus()
@@ -741,6 +845,7 @@ namespace TipBot
                     DisplayName = user.DisplayName,
                     FreeBalance = user.FreeBalance.ToString(CultureInfo.InvariantCulture),
                     PaidBalance = user.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = user.Note,
                     AvatarUrl = AdminAvatarUrl(user.TwitchUserId)
                 });
             }
@@ -1053,7 +1158,9 @@ namespace TipBot
         public string FreeBalance { get; set; }
         [DataMember(Name = "paidBalance", Order = 5)]
         public string PaidBalance { get; set; }
-        [DataMember(Name = "avatarUrl", Order = 6)]
+        [DataMember(Name = "note", Order = 6)]
+        public string Note { get; set; }
+        [DataMember(Name = "avatarUrl", Order = 7)]
         public string AvatarUrl { get; set; }
     }
 
@@ -1140,6 +1247,17 @@ namespace TipBot
 
     [DataContract]
     public sealed class AdminPaidResponse
+    {
+        [DataMember(Name = "ok", Order = 1)]
+        public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)]
+        public bool Duplicate { get; set; }
+        [DataMember(Name = "user", Order = 3)]
+        public AdminUserResponse User { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminUserNoteResponse
     {
         [DataMember(Name = "ok", Order = 1)]
         public bool Ok { get; set; }

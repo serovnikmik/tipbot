@@ -6,7 +6,7 @@ namespace TipBot.Internal
 {
     internal static class SchemaMigrations
     {
-        private const int CurrentVersion = 4;
+        private const int CurrentVersion = 5;
 
         internal static void Apply(SqliteDatabase database, string nowUtc)
         {
@@ -18,9 +18,19 @@ namespace TipBot.Internal
                 if (version < 2) ApplyVersion2(connection, nowUtc);
                 if (version < 3) ApplyVersion3(connection, nowUtc);
                 if (version < 4) ApplyVersion4(connection, nowUtc);
+                if (version < 5) ApplyVersion5(connection, nowUtc);
                 SqliteDatabase.Execute(connection, "PRAGMA user_version = " + CurrentVersion.ToString(CultureInfo.InvariantCulture) + ";");
                 return true;
             });
+        }
+
+        private static void ApplyVersion5(SQLiteConnection connection, string nowUtc)
+        {
+            SqliteDatabase.Execute(connection,
+                "ALTER TABLE users ADD COLUMN admin_note TEXT NOT NULL DEFAULT '' CHECK (length(admin_note) <= 1000);");
+            SqliteDatabase.Execute(connection,
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (5, $now);",
+                SqliteDatabase.Parameter("$now", nowUtc));
         }
 
         private static void ApplyVersion4(SQLiteConnection connection, string nowUtc)

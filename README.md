@@ -1,6 +1,6 @@
 # TipBot для Twitch + Streamer.bot + DonationAlerts
 
-> **Для передачи другу и чистой установки начните с `START_HERE_RU.md`.** Для обновления старой установки используйте `UPDATE_RU.md`. Этот файл содержит подробную техническую документацию.
+> **Для передачи другу и чистой установки начните с `START_HERE_RU.md`.** Для обновления старой установки используйте `UPDATE_RU.md`. Изменения каждой версии записываются в **`CHANGELOG_RU.md`**. Этот файл содержит подробную техническую документацию.
 
 Локальный Windows-бот начисляет зрителям бесплатные и платные «типы», списывает их командами чата и показывает **`ник_пользователя типнул RAKIYANA`** в собственном loopback HTML-оверлее OBS. Донаты DonationAlerts остаются в прежней интеграции. Имя стримера и правила начисления настраиваются.
 
@@ -50,8 +50,8 @@ OBS connection 0 (признак эфира) ─────────┘     
 
 | Назначение | Путь |
 |---|---|
-| DLL | `C:\TipStreamers.bot\app\TipBot\bin\TipBot.dll`, `System.Data.SQLite.dll`, `e_sqlite3.dll` |
-| Настройки | `C:\TipStreamers.bot\app\TipBot\config\settings.json` |
+| DLL | `C:\TipStreamers.bot\app\TipBot\bin`: `TipBot.dll`, `System.Data.SQLite.dll`, `e_sqlite3.dll`, `System.Net.WebSockets.Client.dll`, `System.Net.WebSockets.dll`, `System.Runtime.Serialization.dll`, `System.Runtime.Serialization.Formatters.dll`, `System.Runtime.Serialization.Json.dll`, `System.Runtime.Serialization.Primitives.dll`, `System.Runtime.Serialization.Xml.dll` |
+| Настройки | `C:\TipStreamers.bot\app\TipBot\config\settings.json`; публичный шаблон `config\extension.local.example.json` |
 | БД | `C:\TipStreamers.bot\app\TipBot\data\tipbot.db` |
 | Online backups | `C:\TipStreamers.bot\backups\sqlite` |
 | Overlay/assets | `C:\TipStreamers.bot\app\TipBot\overlay`, `C:\TipStreamers.bot\app\TipBot\assets` |
@@ -63,7 +63,7 @@ OBS connection 0 (признак эфира) ─────────┘     
 
 Общий корень `C:\TipStreamers.bot` содержит соседние `app`, `updater`, `backups`, `updates` и `logs`. Обычный update меняет только `app`; root updater и backups не перезаписываются. Update backups хранят последние 5, SQLite — последние 10, manual не удаляются автоматически.
 
-`e_sqlite3.dll` — нативная x64 библиотека: она копируется в `bin`, но не добавляется как managed reference. Все три DLL находятся только в изолированном `C:\TipStreamers.bot\app\TipBot\bin`. Центральный адаптер загружает native SQLite → managed SQLite → TipBot по абсолютным путям и использует только reflection; wrappers assemblies не загружают. **Копии в `C:\TipStreamers.bot\app` или `C:\TipStreamers.bot\app\dlls` не нужны и не входят в deployment.**
+`e_sqlite3.dll` — нативная x64 библиотека: она копируется в `bin`, но не добавляется как managed reference. Все десять runtime DLL находятся только в изолированном `C:\TipStreamers.bot\app\TipBot\bin`. Центральный адаптер загружает native SQLite → managed SQLite → TipBot по абсолютным путям и использует только reflection; wrappers assemblies не загружают. **Копии в `C:\TipStreamers.bot\app` или `C:\TipStreamers.bot\app\dlls` не нужны и не входят в deployment.**
 
 ## 3. Что находится в friend ZIP
 
@@ -72,8 +72,9 @@ ZIP раскрывается в папку `TipBot`:
 ```text
 TipBot/
   README.md, THIRD_PARTY_NOTICES.md, MANIFEST.sha256
-  bin/                 три runtime DLL, без packages/obj и test output
+  bin/                 десять runtime DLL, без packages/obj и test output
   config/settings.json
+  config/extension.local.example.json   публичный выключенный шаблон без секретов
   overlay/index.html
   admin/index.html   панель пользователей, очереди, статистики и pause
   assets/          frame/icons, Radiance Light, Ui_coins.mp3
@@ -92,7 +93,7 @@ TipBot/
   licenses/            MIT и Public Domain notices
 ```
 
-В ZIP нет исходников, тестовых caches, `.git`, NuGet packages, `auth.db`, токенов, `data/*.db`, backups, logs и personal global variables. `MANIFEST.sha256` покрывает каждый файл пакета; рядом с ZIP создаётся SHA256 всего архива.
+В ZIP нет исходников, тестовых caches, `.git`, NuGet packages, `auth.db`, токенов, `data/*.db`, backups, logs и personal global variables. Включён только публичный `config/extension.local.example.json`; реальный `config/extension.local.json` с credentials не копируется и не входит в пакет. `MANIFEST.sha256` покрывает каждый файл пакета; рядом с ZIP создаётся SHA256 всего архива.
 
 ## 4. Офлайн-сборка, тесты и воспроизводимый ZIP
 
@@ -268,14 +269,14 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 
 Откройте `http://127.0.0.1:<port>/admin` в браузере либо добавьте тот же URL через **OBS → Docks → Custom Browser Docks**. Это операторская страница, а не Browser Source: она не попадает в эфир. Listener остаётся loopback-only; не пробрасывайте его наружу.
 
-- **Пользователи:** avatar thumbnail + modal, forced cache refresh, daily и additional. Компактные `− / +` меняют ровно один additional через SQLite transaction, не создают alert/outbox и не опускают баланс ниже нуля. При значении больше `100000` UI показывает `>100000`, core `long` balance не ограничивается.
+- **Пользователи:** avatar thumbnail + modal, forced cache refresh, daily и additional. Компактные `− / +` меняют ровно один additional через SQLite transaction, не создают alert/outbox и не опускают баланс ниже нуля. При значении больше `100000` UI показывает `>100000`, core `long` balance не ограничивается. Карандаш слева от аватарки открывает приватную заметку: просмотр, редактирование с подсветкой, сохранение/отмена icon-only кнопками. Заметка до 1000 символов хранится в `users.admin_note` (schema v5), переживает restart и не попадает в overlay, чат или Extension.
 - **Очередь типов:** последние 50 успешных tip activations из ledger, ник и локальное время.
 - **Очередь донатов:** последние 50 валидных donation events с суммой, временем и исходом. Кнопка **«Тестовый»** исключает донат только из статистики, не меняя уже выданные типы, balances или ledger.
 - **Статистика:** сумма положительных `paid_delta` только от donation events с `is_test=0`, без daily/admin grants/spends, а также `donationRevenueRub` — сумма RUB только для journal `Credited` с `is_test=0`, посчитанная в C# `decimal`.
 - **Цена:** X типов за Y рублей. Текущие значения сохраняются в `app_state` (`paid_tips_per_unit`, `donation_unit_rub`) и применяются к будущим донатам без restart; старые donations и duplicate results не пересчитываются. `POST /admin/api/donation-rate` принимает только положительные Int32.
 - **On/off:** persisted `app_state.tips_paused` (schema v3). Во время pause новые `!tip`/`!тип`/`!t` получают ответ и не меняют balance/ledger/outbox; старая очередь продолжает completion, а daily, donations и admin grants продолжают работать. Состояние сохраняется после restart.
 
-`GET /admin/api/snapshot` возвращает version/users/recent/donations/pause/stats/pricing. Пять компактных вкладок рассчитаны на dock 720×540 без горизонтального скролла в donations. Mutations принимают только POST query parameters: `/admin/api/pause`, `/admin/api/paid` с Twitch ID, `delta=±1` и UUID `requestId`, `/admin/api/avatar`. Paid operation идемпотентна по `requestId`. Все admin POST требуют `X-TipBot-Local: 1`, фактический loopback Host и same-origin Origin/Sec-Fetch-Site, если эти headers присутствуют; CORS не разрешается. Avatar refresh сохраняет старый cache при ошибке и возвращает versioned URL. В активной stream session аватар обновляется один раз для каждого пользователя при его первом типе; повторные типы используют cache, OBS errors не сбрасывают session.
+`GET /admin/api/snapshot` возвращает version/users/recent/donations/pause/stats/pricing; каждый user содержит приватную `note`. Пять компактных вкладок рассчитаны на dock 720×540 без горизонтального скролла в donations. `/admin/api/pause`, `/admin/api/paid` с Twitch ID, `delta=±1` и UUID `requestId`, а также `/admin/api/avatar` используют POST query parameters. `POST /admin/api/user/note` принимает Twitch ID и UUID `requestId` в query, а заметку — в strict UTF-8 `text/plain` body до 4000 bytes. Paid и note operations идемпотентны по `requestId`. Все admin POST требуют `X-TipBot-Local: 1`, фактический loopback Host и same-origin Origin/Sec-Fetch-Site, если эти headers присутствуют; CORS не разрешается. Avatar refresh сохраняет старый cache при ошибке и возвращает versioned URL. В активной stream session аватар обновляется один раз для каждого пользователя при его первом типе; повторные типы используют cache, OBS errors не сбрасывают session.
 
 ## 8.2. Обновления из GitHub Releases
 
@@ -380,7 +381,7 @@ Native command bindings уже находятся в `tipbot.sb`. Следующ
 | Симптом | Что проверить |
 |---|---|
 | Host запущен, deploy отказывается | Это защита. Оператор закрывает Streamer.bot сам; не завершайте процесс скриптом принудительно. |
-| Центральный C# не компилируется | У `TipBot Code` только framework references `mscorlib`/`System`/`System.Core`, без TipBot/System.Data.SQLite/Microsoft.CSharp; исходник reflection-only. Три runtime DLL лежат в `C:\TipStreamers.bot\app\TipBot\bin`, платформа x64/.NET Framework 4.8. У wrappers только `mscorlib` и один named-method dispatch. |
+| Центральный C# не компилируется | У `TipBot Code` только framework references `mscorlib`/`System`/`System.Core`, без TipBot/System.Data.SQLite/Microsoft.CSharp; исходник reflection-only. Десять runtime DLL лежат в `C:\TipStreamers.bot\app\TipBot\bin`, платформа x64/.NET Framework 4.8. У wrappers только `mscorlib` и один named-method dispatch. |
 | `FileNotFoundException` для TipBot/SQLite при named-method `CPH.ExecuteMethod` | Обновите центральный code/references и восемь wrappers из нового `tipbot.sb` либо при закрытом host запустите `python tools/patch_live_central_reflection.py`. Центральный адаптер сам загружает absolute native `e_sqlite3.dll` → `System.Data.SQLite.dll` → `TipBot.dll` в своём AppDomain; wrapper `LoadFrom` больше не используется. Копирование DLL в корень/`dlls` не требуется; после исправления перезапустите host. |
 | Нет startup/БД | Binding **Core → Streamer.bot Started** на `TipBot Startup`; settings существует и валиден; каталоги `data`/`backups` доступны на запись. |
 | Нет видимого ответа на `!скокатипов`/`!tip` | Центральный `SendChat` должен перед установкой `tipBotResponse` писать Info `TipBot response diagnostic` с bot-ready/broadcaster-ready и login только для nonnull identity; на Tip/Balance/Admin Grant после wrapper должны стоять native empty-guard и `type=10` с `%tipBotResponse%`, `useBot=true`, `fallback=false`. Примените `patch_live_native_chat.py` при закрытом host. Переаутентифицируйте configured **Bot Account**, проверьте актуальный scope `user:write:chat` и подключение. `broadcaster-ready=false` также блокирует native send до Helix даже для bot. Успешный tip намеренно не отправляет chat response. |

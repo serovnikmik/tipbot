@@ -3,13 +3,18 @@ using System.Collections.Generic;
 
 // Runtime smoke stubs only. Every host operation is local and recorded; there
 // are no Twitch, OBS, DonationAlerts, HTTP, or other network implementations.
-public sealed class TwitchUserInfo
+public class TwitchUserInfo
 {
+    public string UserId { get; set; }
     public string UserLogin { get; set; }
+    public string UserName { get; set; }
 }
 
-public sealed class TwitchUserInfoEx
+public sealed class TwitchUserInfoEx : TwitchUserInfo
 {
+    public string UserId { get; set; }
+    public string UserLogin { get; set; }
+    public string UserName { get; set; }
     public string ProfileImageUrl { get; set; }
 }
 
@@ -17,6 +22,7 @@ public sealed class CPHHost
 {
     public static readonly Dictionary<string, object> Args = new Dictionary<string, object>(StringComparer.Ordinal);
     public static readonly List<string> Messages = new List<string>();
+    public static readonly List<string> DirectMessages = new List<string>();
     public static readonly List<string> Logs = new List<string>();
     public static readonly List<string> AlertExternalIds = new List<string>();
     public static readonly List<string> AlertHeaders = new List<string>();
@@ -35,6 +41,7 @@ public sealed class CPHHost
     {
         Args.Clear();
         Messages.Clear();
+        DirectMessages.Clear();
         Logs.Clear();
         AlertExternalIds.Clear();
         AlertHeaders.Clear();
@@ -73,6 +80,11 @@ public sealed class CPHHost
     public void LogError(string message) { Logs.Add("ERROR: " + message); }
     public void LogInfo(string message) { Logs.Add("INFO: " + message); }
     public void LogDebug(string message) { Logs.Add("DEBUG: " + message); }
+    public void SendMessage(string message, bool useBot = true, bool fallback = true)
+    {
+        if (!useBot || fallback) throw new InvalidOperationException("Extension direct chat must use bot without fallback.");
+        DirectMessages.Add(message);
+    }
     public TwitchUserInfo TwitchGetBot()
     {
         BotReadCount++;
@@ -83,6 +95,16 @@ public sealed class CPHHost
     {
         BroadcasterReadCount++;
         return Broadcaster;
+    }
+    public TwitchUserInfo TwitchGetUserInfoById(string userId)
+    {
+        if (ExtendedUser == null) return null;
+        return new TwitchUserInfo
+        {
+            UserId = userId,
+            UserLogin = "trusted_extension_login",
+            UserName = "Trusted_Extension_Name"
+        };
     }
     public TwitchUserInfoEx TwitchGetExtendedUserInfoById(string userId) { return ExtendedUser; }
     public TwitchUserInfoEx TwitchGetExtendedUserInfoByLogin(string login) { return ExtendedUser; }

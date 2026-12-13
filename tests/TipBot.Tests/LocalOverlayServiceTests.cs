@@ -178,7 +178,7 @@ namespace TipBot.Tests
             json = json.Replace("\\/", "/");
             StringAssert.StartsWith("{\"paused\":false,\"users\":[", json);
             StringAssert.Contains("\"twitchUserId\":\"100\",\"login\":\"user100\",\"displayName\":\"User100\"", json);
-            StringAssert.Contains("\"freeBalance\":\"2\",\"paidBalance\":\"9\"", json);
+            StringAssert.Contains("\"freeBalance\":\"2\",\"paidBalance\":\"9\",\"note\":\"\"", json);
             StringAssert.Contains("\"avatarUrl\":\"/assets/avatars/100.png?v=" + modified.Ticks + "\"", json);
             StringAssert.Contains("\"twitchUserId\":\"200\"", json);
             StringAssert.Contains("\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", json);
@@ -673,7 +673,7 @@ namespace TipBot.Tests
             Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
             snapshot = snapshot.Replace("\\/", "/");
             StringAssert.Contains("/assets/avatars/100.png?v=" + modified.Ticks, snapshot);
-            StringAssert.Contains("\"twitchUserId\":\"200\",\"login\":\"user200\",\"displayName\":\"User200\",\"freeBalance\":\"3\",\"paidBalance\":\"3\",\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", snapshot);
+            StringAssert.Contains("\"twitchUserId\":\"200\",\"login\":\"user200\",\"displayName\":\"User200\",\"freeBalance\":\"3\",\"paidBalance\":\"3\",\"note\":\"\",\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", snapshot);
         }
 
         [Test]
@@ -787,6 +787,169 @@ namespace TipBot.Tests
                 cached.GetQueueSnapshot().Active.Single().AvatarUrl);
         }
 
+        [Test]
+        public void AdminUserNoteHttpReturnsUserPersistsClearsAndDeduplicates()
+        {
+            Chat();
+            Donate("note-http-funds", 100);
+            LocalOverlayService service = Service();
+            service.Start();
+            long ledger = Count("ledger");
+            long outbox = Count("outbox");
+            string requestId = Guid.NewGuid().ToString("D");
+            const string note = "  Заметка 😀\r\nsecond line  ";
+
+            string savedJson = AdminNotePost(service, "100", requestId, Encoding.UTF8.GetBytes(note),
+                out HttpStatusCode savedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, savedStatus);
+            AdminUserNoteResponse saved = ResultJson.Deserialize<AdminUserNoteResponse>(savedJson);
+            Assert.IsTrue(saved.Ok);
+            Assert.IsFalse(saved.Duplicate);
+            Assert.AreEqual("100", saved.User.TwitchUserId);
+            Assert.AreEqual("user100", saved.User.Login);
+            Assert.AreEqual("User100", saved.User.DisplayName);
+            Assert.AreEqual("3", saved.User.FreeBalance);
+            Assert.AreEqual("9", saved.User.PaidBalance);
+            Assert.AreEqual(note, saved.User.Note);
+
+            string duplicateJson = AdminNotePost(service, "100", requestId.ToUpperInvariant(), Encoding.UTF8.GetBytes("ignored"),
+                out HttpStatusCode duplicateStatus);
+            Assert.AreEqual(HttpStatusCode.OK, duplicateStatus);
+            AdminUserNoteResponse duplicate = ResultJson.Deserialize<AdminUserNoteResponse>(duplicateJson);
+            Assert.IsTrue(duplicate.Duplicate);
+            Assert.AreEqual(note, duplicate.User.Note);
+
+            string snapshotJson = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode snapshotStatus);
+            Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
+            AdminSnapshotResponse snapshot = ResultJson.Deserialize<AdminSnapshotResponse>(snapshotJson);
+            Assert.AreEqual(note, snapshot.Users.Single().Note);
+            Engine = CreateEngine();
+            Assert.AreEqual(note, Engine.GetAdminPanelSnapshot(0).Users.Single().Note);
+
+            string clearedJson = AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), new byte[0],
+                out HttpStatusCode clearedStatus);
+            Assert.AreEqual(HttpStatusCode.OK, clearedStatus);
+            Assert.AreEqual("", ResultJson.Deserialize<AdminUserNoteResponse>(clearedJson).User.Note);
+            Assert.AreEqual("", Scalar("SELECT admin_note FROM users WHERE twitch_user_id = '100';"));
+            Assert.AreEqual(ledger, Count("ledger"));
+            Assert.AreEqual(outbox, Count("outbox"));
+            Assert.AreEqual(2, Convert.ToInt64(Scalar(
+                "SELECT COUNT(*) FROM processed_events WHERE event_type = 'admin-panel-note';")));
+        }
+
+        [Test]
+        public void AdminUserNoteHttpRejectsInvalidUtf8BodiesLimitsAndQueries()
+        {
+            Chat();
+            LocalOverlayService service = Service();
+            service.Start();
+            long processed = Count("processed_events");
+            string[] invalidQueries =
+            {
+                "userId=abc&requestId=" + Guid.NewGuid().ToString("D"),
+                "userId=100&requestId=not-a-guid",
+                "userId=100&requestId=" + Guid.NewGuid().ToString("B")
+            };
+            foreach (string query in invalidQueries)
+            {
+                AdminNotePost(service, query, Encoding.UTF8.GetBytes("invalid"), out HttpStatusCode status);
+                Assert.AreEqual(HttpStatusCode.BadRequest, status, query);
+            }
+
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("{}"),
+                out HttpStatusCode jsonStatus, request => request.ContentType = "application/json");
+            Assert.AreEqual(HttpStatusCode.BadRequest, jsonStatus);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("bad charset"),
+                out HttpStatusCode charsetStatus, request => request.ContentType = "text/plain; charset=utf-16");
+            Assert.AreEqual(HttpStatusCode.BadRequest, charsetStatus);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), new byte[] { 0xc3, 0x28 },
+                out HttpStatusCode utf8Status);
+            Assert.AreEqual(HttpStatusCode.BadRequest, utf8Status);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("before\0after"),
+                out HttpStatusCode nulStatus);
+            Assert.AreEqual(HttpStatusCode.BadRequest, nulStatus);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), new byte[4001],
+                out HttpStatusCode bytesStatus);
+            Assert.AreEqual(HttpStatusCode.BadRequest, bytesStatus);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"),
+                Encoding.UTF8.GetBytes(new string('x', 1001)), out HttpStatusCode charsStatus);
+            Assert.AreEqual(HttpStatusCode.BadRequest, charsStatus);
+            Assert.AreEqual("", Engine.GetAdminPanelSnapshot(0).Users.Single().Note);
+            Assert.AreEqual(processed, Count("processed_events"));
+
+            AdminNotePost(service, "999", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("unknown"),
+                out HttpStatusCode unknownStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, unknownStatus);
+            Assert.AreEqual(1, Count("users"));
+            Assert.AreEqual(processed + 1, Count("processed_events"));
+            Assert.AreEqual(1, Count("ledger"));
+            Assert.AreEqual(0, Count("outbox"));
+        }
+
+        [Test]
+        public void AdminUserNoteHttpChunkedBodiesAreBoundedAndStrictUtf8()
+        {
+            Chat();
+            LocalOverlayService service = Service();
+            service.Start();
+            string requestId = Guid.NewGuid().ToString("D");
+            const string note = "chunked 🚀\nзаметка";
+
+            string json = AdminNotePost(service, "100", requestId, Encoding.UTF8.GetBytes(note),
+                out HttpStatusCode status, chunked: true);
+            Assert.AreEqual(HttpStatusCode.OK, status);
+            Assert.AreEqual(note, ResultJson.Deserialize<AdminUserNoteResponse>(json).User.Note);
+
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), new byte[4001],
+                out HttpStatusCode oversizeStatus, chunked: true);
+            Assert.AreEqual(HttpStatusCode.BadRequest, oversizeStatus);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), new byte[] { 0xf0, 0x28, 0x8c, 0x28 },
+                out HttpStatusCode invalidStatus, chunked: true);
+            Assert.AreEqual(HttpStatusCode.BadRequest, invalidStatus);
+            Assert.AreEqual(note, Engine.GetAdminPanelSnapshot(0).Users.Single().Note);
+            Assert.AreEqual(1, Convert.ToInt64(Scalar(
+                "SELECT COUNT(*) FROM processed_events WHERE event_type = 'admin-panel-note';")));
+            Assert.AreEqual(1, Count("ledger"));
+            Assert.AreEqual(0, Count("outbox"));
+        }
+
+        [Test]
+        public void AdminUserNoteHttpRequiresMethodAdminMetadataAndHasNoCors()
+        {
+            Chat();
+            LocalOverlayService service = Service();
+            service.Start();
+            string path = "admin/api/user/note?userId=100&requestId=" + Guid.NewGuid().ToString("D");
+
+            Request(service.BaseUrl + path, "POST", out HttpStatusCode forbidden);
+            Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
+            string allow = null;
+            Request(service.BaseUrl + path, "GET", out HttpStatusCode getStatus,
+                inspect: response => allow = response.Headers["Allow"]);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, getStatus);
+            Assert.AreEqual("POST", allow);
+            string allowOrigin = "sentinel";
+            Request(service.BaseUrl + path, "OPTIONS", out HttpStatusCode optionsStatus,
+                response => { }, response => allowOrigin = response.Headers["Access-Control-Allow-Origin"]);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, optionsStatus);
+            Assert.IsNull(allowOrigin);
+            AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("forbidden"),
+                out HttpStatusCode originStatus, request => request.Headers["Origin"] = "https://example.com");
+            Assert.AreEqual(HttpStatusCode.Forbidden, originStatus);
+            Assert.AreEqual("", Engine.GetAdminPanelSnapshot(0).Users.Single().Note);
+
+            string json = AdminNotePost(service, "100", Guid.NewGuid().ToString("D"), Encoding.UTF8.GetBytes("allowed"),
+                out HttpStatusCode validStatus,
+                request =>
+                {
+                    request.Headers["Origin"] = "http://127.0.0.1:" + service.Port;
+                    request.Headers["Sec-Fetch-Site"] = "same-origin";
+                }, response => allowOrigin = response.Headers["Access-Control-Allow-Origin"]);
+            Assert.AreEqual(HttpStatusCode.OK, validStatus);
+            Assert.IsNull(allowOrigin);
+            Assert.AreEqual("allowed", ResultJson.Deserialize<AdminUserNoteResponse>(json).User.Note);
+        }
+
         private string UpdateLogsDirectory()
         {
             string appRoot = Directory.GetParent(_contentRoots.Last()).FullName;
@@ -801,6 +964,35 @@ namespace TipBot.Tests
             File.WriteAllText(path, json, new UTF8Encoding(false));
             File.SetLastWriteTimeUtc(path, lastWriteUtc);
             return path;
+        }
+
+        private static string AdminNotePost(LocalOverlayService service, string userId, string requestId, byte[] body,
+            out HttpStatusCode status, Action<HttpWebRequest> configure = null,
+            Action<HttpWebResponse> inspect = null, bool chunked = false)
+        {
+            return AdminNotePost(service, "userId=" + userId + "&requestId=" + requestId, body, out status,
+                configure, inspect, chunked);
+        }
+
+        private static string AdminNotePost(LocalOverlayService service, string query, byte[] body,
+            out HttpStatusCode status, Action<HttpWebRequest> configure = null,
+            Action<HttpWebResponse> inspect = null, bool chunked = false)
+        {
+            return AdminPost(service, "admin/api/user/note?" + query, out status, request =>
+            {
+                request.ContentType = "text/plain; charset=utf-8";
+                if (chunked)
+                {
+                    request.SendChunked = true;
+                }
+                else
+                {
+                    request.ContentLength = body.LongLength;
+                }
+                if (configure != null) configure(request);
+                using (Stream stream = request.GetRequestStream())
+                    stream.Write(body, 0, body.Length);
+            }, inspect);
         }
 
         private static string AdminPost(LocalOverlayService service, string path, out HttpStatusCode status,

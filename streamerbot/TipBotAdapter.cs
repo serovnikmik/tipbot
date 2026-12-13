@@ -18,6 +18,7 @@ public class CPHInline
     private static readonly string RuntimeRoot = Path.Combine(AppRoot, "TipBot");
     private static readonly string DatabasePath = Path.Combine(RuntimeRoot, "data", "tipbot.db");
     private static readonly string ConfigPath = Path.Combine(RuntimeRoot, "config", "settings.json");
+    private static readonly string ExtensionConfigPath = Path.Combine(RuntimeRoot, "config", "extension.local.json");
     private static readonly string BackupDirectory = Path.Combine(InstallRoot, "backups", "sqlite");
     private static readonly string ManagedSqlitePath = Path.Combine(RuntimeRoot, "bin", "System.Data.SQLite.dll");
     private static readonly string TipBotAssemblyPath = Path.Combine(RuntimeRoot, "bin", "TipBot.dll");
@@ -33,11 +34,13 @@ public class CPHInline
     private static Type _engineType;
     private static IntPtr _nativeSqlite;
     private static object _overlayService;
+    private static object _extensionBridge;
     private static string _streamerName = "RAKIYANA";
     private static bool _lifecycleRegistered;
 
     public void Dispose()
     {
+        ShutdownExtensionBridge();
         ShutdownOverlay();
     }
 
@@ -69,8 +72,6 @@ public class CPHInline
     public bool TipCommand()
     {
         CPH.SetArgument("tipBotResponse", "");
-        object engine;
-        object result;
         string displayName = null;
         try
         {
@@ -81,15 +82,8 @@ public class CPHInline
                 return false;
             }
 
-            engine = GetEngine();
-            string chatColor = ReadChatColor();
-            object ensure = NewDto("TipBot.EnsureUserRequest",
-                new string[] { "TwitchUserId", "Login", "DisplayName", "ChatColor", "IsLive" },
-                new object[] { userId, login, displayName, chatColor, IsObsStreaming() });
-            InvokeEngine(engine, "EnsureUserAndDailyGrant", ensure);
-            object request = NewDto("TipBot.TipRequest",
-                new string[] { "EventId", "TwitchUserId", "ChatColor" }, new object[] { msgId, userId, chatColor });
-            result = InvokeEngine(engine, "ConsumeTip", request);
+            object result;
+            return ProcessTip(msgId, userId, login, displayName, ReadChatColor(), false, out result);
         }
         catch (Exception ex)
         {
@@ -97,25 +91,61 @@ public class CPHInline
             SendTipFailure(displayName);
             return false;
         }
+    }
+
+    public object HandleExtensionTip(object command)
+    {
+        string requestId = null;
+        string displayName = null;
+        try
+        {
+            requestId = ((string)Get(command, "RequestId")).Trim();
+            string channelId = ((string)Get(command, "ChannelId")).Trim();
+            string viewerId = ((string)Get(command, "ViewerId")).Trim();
+            var info = CPH.TwitchGetUserInfoById(viewerId);
+            if (info == null || string.IsNullOrWhiteSpace(info.UserLogin) || string.IsNullOrWhiteSpace(info.UserName))
+                throw new InvalidOperationException("Twitch returned no trusted extension viewer identity. info="
+                    + (info == null ? "null" : "login='" + info.UserLogin + "', name='" + info.UserName + "', id='" + info.UserId + "'"));
+            if (!string.IsNullOrWhiteSpace(info.UserId)
+                && !string.Equals(info.UserId.Trim(), viewerId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Twitch returned a mismatched extension viewer identity.");
+            string login = info.UserLogin.Trim();
+            displayName = info.UserName.Trim();
+
+            object result;
+            ProcessTip("extension:" + channelId + ":" + requestId, viewerId, login, displayName,
+                null, true, out result);
+            return NewExtensionResult(requestId, result);
+        }
+        catch (Exception ex)
+        {
+            LogFailure("extension tip", ex);
+            SendExtensionChat(TipFailureMessage(displayName));
+            return NewExtensionError(requestId);
+        }
+    }
+
+    private bool ProcessTip(string eventId, string userId, string login, string displayName,
+        string chatColor, bool directChat, out object result)
+    {
+        object engine = GetEngine();
+        object ensure = NewDto("TipBot.EnsureUserRequest",
+            new string[] { "TwitchUserId", "Login", "DisplayName", "ChatColor", "IsLive" },
+            new object[] { userId, login, displayName, chatColor, IsObsStreaming() });
+        InvokeEngine(engine, "EnsureUserAndDailyGrant", ensure);
+        object request = NewDto("TipBot.TipRequest",
+            new string[] { "EventId", "TwitchUserId", "ChatColor" }, new object[] { eventId, userId, chatColor });
+        result = InvokeEngine(engine, "ConsumeTip", request);
 
         string outcome = Get(result, "Outcome").ToString();
-        if (outcome == "Paused")
+        string response = TipResponseMessage(result, displayName);
+        if (response != null)
         {
-            SendChat("@" + displayName + ": приём типов приостановлен.");
-            return true;
+            if (directChat) SendExtensionChat(response);
+            else SendChat(response);
         }
-        if (outcome == "NoBalance")
-        {
-            SendChat("@" + displayName + " Нет доступных типов. Ежедневные: "
-                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "; платные: "
-                + ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture) + ".");
-            return true;
-        }
-        if (outcome != "Success")
-        {
-            SendTipFailure(displayName);
-            return false;
-        }
+        if (outcome == "Paused" || outcome == "NoBalance") return true;
+        if (outcome != "Success") return false;
 
         // ConsumeTip has committed and closed its SQLite transaction before this network call.
         if (!(bool)Get(result, "IsDuplicate") && Get(result, "OutboxId") != null)
@@ -124,6 +154,54 @@ public class CPHInline
             catch (Exception ex) { LogFailure("immediate outbox dispatch; retry remains persisted", ex); }
         }
         return true;
+    }
+
+    private static string TipResponseMessage(object result, string displayName)
+    {
+        string outcome = Get(result, "Outcome").ToString();
+        if (outcome == "Paused") return "@" + displayName + ": приём типов приостановлен.";
+        if (outcome == "NoBalance")
+        {
+            return "@" + displayName + " Нет доступных типов. Ежедневные: "
+                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "; платные: "
+                + ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture) + ".";
+        }
+        return outcome == "Success" ? null : TipFailureMessage(displayName);
+    }
+
+    private static string TipFailureMessage(string displayName)
+    {
+        return (string.IsNullOrWhiteSpace(displayName) ? "" : "@" + displayName + " ")
+            + "Не удалось выполнить !tip. Попробуйте позже.";
+    }
+
+    private object NewExtensionResult(string requestId, object result)
+    {
+        string outcome = Get(result, "Outcome").ToString();
+        string wireOutcome;
+        switch (outcome)
+        {
+            case "Success": wireOutcome = "success"; break;
+            case "NoBalance": wireOutcome = "no_balance"; break;
+            case "Paused": wireOutcome = "paused"; break;
+            case "UserNotFound": wireOutcome = "user_not_found"; break;
+            default: return NewExtensionError(requestId);
+        }
+        object outboxId = Get(result, "OutboxId");
+        return NewDto("TipBot.ExtensionTipResult",
+            new string[] { "Type", "RequestId", "Outcome", "IsDuplicate", "FreeBalance", "PaidBalance",
+                "SpentBalance", "OutboxId" },
+            new object[] { "tip_result", requestId, wireOutcome, (bool)Get(result, "IsDuplicate"),
+                ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture),
+                ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture),
+                Get(result, "SpentBalance").ToString().ToLowerInvariant(),
+                outboxId == null ? "" : ((long)outboxId).ToString(CultureInfo.InvariantCulture) });
+    }
+
+    private object NewExtensionError(string requestId)
+    {
+        return NewDto("TipBot.ExtensionTipResult", new string[] { "Type", "RequestId", "Outcome" },
+            new object[] { "tip_result", requestId ?? "", "error" });
     }
 
     public bool BalanceCommand()
@@ -325,6 +403,9 @@ public class CPHInline
         }
         catch (Exception ex) { return LogFailure("local overlay startup", ex); }
 
+        try { StartExtensionBridge(); }
+        catch (Exception ex) { LogFailure("extension bridge startup; existing recovery remains available", ex); }
+
         CPH.LogInfo("TipBot initialized from AppDomain-derived app/runtime roots. Starting persisted outbox recovery.");
         try { DispatchPending(engine, 100); }
         catch (Exception ex) { LogFailure("startup outbox recovery; scheduled retry remains available", ex); }
@@ -372,8 +453,8 @@ public class CPHInline
         {
             if (!_lifecycleRegistered)
             {
-                AppDomain.CurrentDomain.DomainUnload += delegate { ShutdownOverlay(); };
-                AppDomain.CurrentDomain.ProcessExit += delegate { ShutdownOverlay(); };
+                AppDomain.CurrentDomain.DomainUnload += delegate { ShutdownExtensionBridge(); ShutdownOverlay(); };
+                AppDomain.CurrentDomain.ProcessExit += delegate { ShutdownExtensionBridge(); ShutdownOverlay(); };
                 _lifecycleRegistered = true;
             }
             if (_engineType != null) return _engineType;
@@ -529,6 +610,47 @@ public class CPHInline
                 + "; the persisted item will be retried without logging request data.");
             RetryOrDeadLetter(engine, item, "Local overlay enqueue threw an exception.");
         }
+    }
+
+    private void StartExtensionBridge()
+    {
+        lock (EngineLock)
+        {
+            if (_extensionBridge != null || !File.Exists(ExtensionConfigPath)) return;
+            var file = new FileInfo(ExtensionConfigPath);
+            if (file.Length > 16 * 1024) throw new InvalidDataException("Extension local configuration is too large.");
+            Type configurationType = GetEngineType().Assembly.GetType("TipBot.ExtensionConfiguration", true);
+            object settings = InvokeStatic(configurationType, "Load",
+                new object[] { ExtensionConfigPath });
+            if (settings == null || !(bool)Get(settings, "enabled")) return;
+
+            var endpoint = new Uri((string)Get(settings, "ebsUrl"), UriKind.Absolute);
+            Type type = GetEngineType().Assembly.GetType("TipBot.ExtensionBridge", true);
+            var handler = new Func<object, object>(HandleExtensionTip);
+            var log = new Action<string>(LogExtensionBridgeFailure);
+            object bridge = Activator.CreateInstance(type, new object[] {
+                endpoint, (string)Get(settings, "channelId"), (string)Get(settings, "channelToken"), handler, log });
+            Invoke(bridge, "Start", new object[0]);
+            _extensionBridge = bridge;
+        }
+    }
+
+    private void LogExtensionBridgeFailure(string message)
+    {
+        CPH.LogWarn(message);
+    }
+
+    private static void ShutdownExtensionBridge()
+    {
+        object bridge;
+        lock (EngineLock)
+        {
+            bridge = _extensionBridge;
+            _extensionBridge = null;
+        }
+        if (bridge == null) return;
+        try { Invoke(bridge, "Dispose", new object[0]); }
+        catch { }
     }
 
     private object GetOverlayService(object engine)
@@ -793,8 +915,16 @@ public class CPHInline
 
     private void SendTipFailure(string displayName)
     {
-        SendChat((string.IsNullOrWhiteSpace(displayName) ? "" : "@" + displayName + " ")
-            + "Не удалось выполнить !tip. Попробуйте позже.");
+        SendChat(TipFailureMessage(displayName));
+    }
+
+    private void SendExtensionChat(string message)
+    {
+        try { CPH.SendMessage(message, true, false); }
+        catch (Exception ex)
+        {
+            CPH.LogError("TipBot extension chat response failed (" + ex.GetType().Name + ").");
+        }
     }
 
     private void SendChat(string message)
@@ -832,6 +962,15 @@ public class CPHInline
         CPH.LogError("TipBot " + operation + " failed (" + ex.GetType().Name
             + "). Check host deployment/configuration; sensitive event data was not logged.");
         return false;
+    }
+
+    private sealed class ExtensionLocalSettings
+    {
+        // Lowercase POCO names are the versioned local JSON field names.
+        public bool enabled { get; set; }
+        public string ebsUrl { get; set; }
+        public string channelId { get; set; }
+        public string channelToken { get; set; }
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

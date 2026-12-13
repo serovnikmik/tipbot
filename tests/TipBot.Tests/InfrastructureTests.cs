@@ -13,15 +13,15 @@ namespace TipBot.Tests
             Chat();
             Donate("schema-donation", 50);
             Assert.AreEqual("wal", Scalar("PRAGMA journal_mode;"));
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
             Assert.AreEqual("integer", Scalar("SELECT typeof(free_balance) FROM users;"));
             Assert.AreEqual("integer", Scalar("SELECT typeof(paid_balance) FROM users;"));
             Assert.AreEqual("0", Scalar("SELECT value FROM app_state WHERE key = 'tips_paused';"));
             Assert.IsFalse(Engine.GetTipsPaused());
 
             CreateEngine();
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
         }
 
         [Test]

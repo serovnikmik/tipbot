@@ -27,6 +27,21 @@ namespace TipBotUpdater
             "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
+        private static readonly string[] RequiredPayload =
+        {
+            "bin/TipBot.dll",
+            "bin/System.Data.SQLite.dll",
+            "bin/e_sqlite3.dll",
+            "bin/System.Net.WebSockets.Client.dll",
+            "bin/System.Net.WebSockets.dll",
+            "bin/System.Runtime.Serialization.dll",
+            "bin/System.Runtime.Serialization.Formatters.dll",
+            "bin/System.Runtime.Serialization.Json.dll",
+            "bin/System.Runtime.Serialization.Primitives.dll",
+            "bin/System.Runtime.Serialization.Xml.dll",
+            "config/settings.json",
+            "config/extension.local.example.json"
+        };
 
         public static string ValidateAndExtract(string zipPath, string expectedVersion, string extractionRoot)
         {
@@ -141,6 +156,9 @@ namespace TipBotUpdater
                 string relative = path.Substring(packageRoot.Length + 1).Replace(Path.DirectorySeparatorChar, '/');
                 files.Add(relative, path);
             }
+            foreach (string required in RequiredPayload)
+                if (!files.ContainsKey(required))
+                    throw new UpdateException("Package required payload is missing: " + required);
             string manifestPath;
             if (!files.TryGetValue("MANIFEST.sha256", out manifestPath))
                 throw new UpdateException("Package MANIFEST.sha256 is missing.");

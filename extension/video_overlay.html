@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TipBot</title>
+  <link rel="stylesheet" href="css/overlay.css">
+</head>
+<body>
+  <main class="tip-control">
+    <button id="tip-button" class="tip-button" type="button"
+            aria-label="Use one tip" aria-describedby="status" disabled></button>
+    <p id="status" class="status" role="status" aria-live="polite">Connecting…</p>
+  </main>
+  <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+  <script src="js/ebs-config.js" defer></script>
+  <script src="js/overlay.js" defer></script>
+</body>
+</html>

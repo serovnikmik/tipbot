@@ -39,14 +39,15 @@ INSERT INTO daily_grants_old
 SELECT twitch_user_id, local_date, grant_type, 1, created_utc FROM daily_grants;
 DROP TABLE daily_grants;
 ALTER TABLE daily_grants_old RENAME TO daily_grants;
-DELETE FROM schema_migrations WHERE version = 4;
+ALTER TABLE users DROP COLUMN admin_note;
+DELETE FROM schema_migrations WHERE version IN (4, 5);
 PRAGMA user_version = 3;");
 
             Engine = CreateEngine();
             Engine = CreateEngine();
 
-            Assert.AreEqual(4, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(4, Count("schema_migrations"));
+            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(5, Count("schema_migrations"));
             BalanceResult balance = Engine.GetBalances("100");
             Assert.AreEqual(2, balance.FreeBalance);
             Assert.AreEqual(7, balance.PaidBalance);

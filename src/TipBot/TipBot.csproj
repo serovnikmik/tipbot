@@ -17,6 +17,45 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>e_sqlite3.dll</TargetPath>
     </None>
+    <!-- SDK conflict resolution prefers the net48 WebSockets facades over these runtime references. -->
+    <None Include="$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.Client.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>System.Net.WebSockets.Client.dll</TargetPath>
+    </None>
+    <None Include="$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <TargetPath>System.Net.WebSockets.dll</TargetPath>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Net.WebSockets.Client">
+      <HintPath>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.Client.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Net.WebSockets">
+      <HintPath>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization">
+      <HintPath>$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.Serialization.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization.Formatters">
+      <HintPath>$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Formatters.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization.Json">
+      <HintPath>$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Json.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization.Primitives">
+      <HintPath>$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Primitives.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="System.Runtime.Serialization.Xml">
+      <HintPath>$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Xml.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Data.SQLite" Version="2.0.4" />

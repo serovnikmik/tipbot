@@ -25,10 +25,10 @@ body {
   color: var(--text);
   font-family: "Segoe UI", Arial, sans-serif;
 }
-button, input { font: inherit; }
+button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .5; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .app {
   width: min(1280px, calc(100% - 64px));
   margin: 32px auto;
@@ -94,8 +94,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .avatar-open { display: block; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: #27323d; }
 .avatar { display: block; width: 40px; height: 40px; border: 1px solid #3b4b59; border-radius: 10px; object-fit: cover; background: #27323d; }
 .avatar-open:not(:disabled) { cursor: zoom-in; }
-.refresh { position: absolute; right: -6px; bottom: -5px; display: grid; place-items: center; width: 21px; height: 21px; padding: 0; border: 1px solid #3a4b59; border-radius: 7px; background: #182530; color: #b7c6d3; font-size: 12px; line-height: 1; }
-.refresh:hover:not(:disabled) { color: var(--accent); border-color: #69834f; }
+.refresh, .note-open { position: absolute; bottom: -5px; display: grid; place-items: center; width: 21px; height: 21px; padding: 0; border: 1px solid #3a4b59; border-radius: 7px; background: #182530; color: #b7c6d3; font-size: 12px; line-height: 1; }
+.refresh { right: -6px; }
+.note-open { left: -6px; }
+.refresh svg, .note-open svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.refresh:hover:not(:disabled), .note-open:hover:not(:disabled) { color: var(--accent); border-color: #69834f; }
 .who { min-width: 0; }
 .nick { overflow: hidden; font-size: 14px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
 .login { margin-top: 2px; color: var(--muted); font-size: 11px; }
@@ -138,6 +141,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .modal-card { position: relative; width: min(480px, 85vw); padding: 24px; border: 1px solid #3a4a58; border-radius: 20px; background: #121d27; box-shadow: 0 25px 80px #000; }
 .modal-card img { display: block; width: 100%; max-height: 55vh; border-radius: 13px; object-fit: contain; background: #0a1118; }
 .modal-name { margin: 16px 0 0; font-size: 16px; font-weight: 650; text-align: center; }
+.note-card.editing { border-color: var(--accent); box-shadow: 0 0 0 1px #9df45b35, 0 25px 80px #000; }
+.note-name { margin: 0 30px 14px 0; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.note-text { display: block; width: 100%; min-height: 170px; max-height: 45vh; padding: 11px 12px; resize: vertical; border: 1px solid #33424f; border-radius: 10px; outline: none; background: #0c141d; color: var(--text); font-family: inherit; font-size: 13px; line-height: 1.45; }
+.note-text:not(:read-only):focus { border-color: #79a457; }
+.note-text:read-only { color: #c5d0d9; cursor: default; }
+.note-text:read-only:focus { border-color: #33424f; }
+.note-text:read-only:focus-visible { outline: none; }
+.note-actions { display: flex; gap: 8px; width: 100%; margin-top: 16px; }
+.note-action { display: grid; place-items: center; flex: 1 1 0; min-width: 0; height: 38px; padding: 0; border: 1px solid #65844f; border-radius: 9px; background: #20331b; color: var(--accent2); }
+.note-action:hover:not(:disabled) { border-color: var(--accent); background: #2b4423; }
+.note-action.note-cancel { border-color: #3a4b59; background: #182530; color: #b7c6d3; }
+.note-action.note-cancel:hover:not(:disabled) { border-color: #687b89; background: #22313d; color: #fff; }
+.note-action[hidden] { display: none; }
+.note-action svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.9; }
 .close { position: absolute; top: 10px; right: 12px; z-index: 1; border: 0; background: none; color: #9babb8; font-size: 25px; }
 .toast { position: fixed; left: 50%; bottom: 26px; z-index: 10; max-width: min(560px, calc(100vw - 32px)); padding: 11px 17px; border: 1px solid #4c6a40; border-radius: 11px; background: #203025; color: #dff4d3; font-size: 12px; opacity: 0; pointer-events: none; transform: translate(-50%, 15px); transition: .2s; }
 .toast.error { border-color: #79444b; background: #362126; color: #ffd9dc; }
@@ -202,7 +219,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         <div class="table-head"><div>ПОЛЬЗОВАТЕЛЬ</div><div>ЕЖЕДНЕВНЫЕ</div><div>ДОПОЛНИТЕЛЬНЫЕ</div></div>
         <div id="userRows"></div>
       </div>
-      <div class="hint">− / + изменяют только дополнительные типы · Нажмите на аватарку, чтобы увеличить · ↻ обновляет кэш</div>
+      <div class="hint">− / + изменяют только дополнительные типы · Нажмите на аватарку, чтобы увеличить · ✎ открывает заметку · ↻ обновляет кэш</div>
     </section>
     <section class="page" id="recent">
       <div class="page-head"><div><h2>Очередь типов</h2><p>Последние типы: ник и локальное время активации</p></div></div>
@@ -236,6 +253,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalName">
   <div class="modal-card"><button class="close" id="close" type="button" aria-label="Закрыть">×</button><img id="modalImage" alt=""><div class="modal-name" id="modalName"></div></div>
 </div>
+<div class="modal" id="noteModal" role="dialog" aria-modal="true" aria-labelledby="noteModalName">
+  <div class="modal-card note-card" id="noteCard">
+    <button class="close" id="noteClose" type="button" title="Закрыть" aria-label="Закрыть заметку">×</button>
+    <div class="note-name" id="noteModalName"></div>
+    <textarea class="note-text" id="noteText" maxlength="1000" readonly placeholder="Заметка не добавлена" aria-label="Заметка о пользователе"></textarea>
+    <div class="note-actions">
+      <button class="note-action" id="noteEdit" type="button" title="Редактировать заметку" aria-label="Редактировать заметку">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-.8 4.8L8 20l11-11-4-4L4 16Zm9-9 4 4"/></svg>
+      </button>
+      <button class="note-action" id="noteSave" type="button" title="Сохранить заметку" aria-label="Сохранить заметку" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+      </button>
+      <button class="note-action note-cancel" id="noteCancel" type="button" title="Отменить редактирование" aria-label="Отменить редактирование" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 'use strict';
@@ -255,8 +290,10 @@ const state = {
 const pendingUsers = new Map();
 const pendingDonations = new Set();
 const avatarOverrides = new Map();
+const noteOverrides = new Map();
 let pausePending = false;
 let snapshotPending = false;
+let currentStartedSequence = 0;
 let settingsPending = false;
 let settingsDirty = false;
 let updateStatus = 'checking';
@@ -270,6 +307,9 @@ let updateExpectedDisconnect = false;
 const updateResultStorageKey = 'tipbot.updateResultSeen';
 let nextUpdateCheckAt = 0;
 let modalUserId = null;
+let noteModalUserId = null;
+let noteEditing = false;
+let noteSaving = false;
 let toastTimer;
 
 const rows = document.getElementById('userRows');
@@ -277,12 +317,30 @@ const search = document.getElementById('search');
 const modal = document.getElementById('modal');
 const modalImage = document.getElementById('modalImage');
 const modalName = document.getElementById('modalName');
+const noteModal = document.getElementById('noteModal');
+const noteCard = document.getElementById('noteCard');
+const noteClose = document.getElementById('noteClose');
+const noteModalName = document.getElementById('noteModalName');
+const noteText = document.getElementById('noteText');
+const noteEdit = document.getElementById('noteEdit');
+const noteSave = document.getElementById('noteSave');
+const noteCancel = document.getElementById('noteCancel');
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+function svgIcon(pathData) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', pathData);
+  svg.append(path);
+  return svg;
 }
 
 function formatAmount(value) {
@@ -337,14 +395,25 @@ function post(path, parameters) {
   }).then(readResponse);
 }
 
-function normalizeUser(user) {
+function normalizeUser(user, snapshotRequestId = null) {
+  const id = String(user.twitchUserId);
+  let note = String(user.note || '');
+  const noteOverride = noteOverrides.get(id);
+  if (noteOverride) {
+    if (snapshotRequestId !== null && snapshotRequestId > noteOverride.snapshotStartedAtSave) {
+      noteOverrides.delete(id);
+    } else {
+      note = noteOverride.note;
+    }
+  }
   return {
-    twitchUserId: String(user.twitchUserId),
+    twitchUserId: id,
     login: String(user.login || ''),
     displayName: String(user.displayName || user.login || user.twitchUserId),
     freeBalance: String(user.freeBalance),
     paidBalance: String(user.paidBalance),
-    avatarUrl: avatarOverrides.get(String(user.twitchUserId)) || String(user.avatarUrl || '')
+    avatarUrl: avatarOverrides.get(id) || String(user.avatarUrl || ''),
+    note
   };
 }
 
@@ -401,7 +470,15 @@ function createUserRow(user) {
   refresh.title = 'Обновить кэш аватарки';
   refresh.setAttribute('aria-label', 'Обновить аватарку ' + user.displayName);
   refresh.addEventListener('click', () => refreshAvatar(id));
-  avatarWrap.append(avatarButton, refresh);
+  const noteButton = element('button', 'note-open');
+  noteButton.type = 'button';
+  noteButton.disabled = pending || noteSaving;
+  noteButton.dataset.userId = id;
+  noteButton.title = 'Заметка о пользователе ' + user.displayName;
+  noteButton.setAttribute('aria-label', 'Открыть заметку о пользователе ' + user.displayName);
+  noteButton.append(svgIcon('m4 16-.8 4.8L8 20l11-11-4-4L4 16Zm9-9 4 4'));
+  noteButton.addEventListener('click', () => openNoteModal(user));
+  avatarWrap.append(avatarButton, noteButton, refresh);
 
   const who = element('div', 'who');
   who.append(element('div', 'nick', user.displayName), element('div', 'login', '@' + user.login));
@@ -526,6 +603,7 @@ function renderAll() {
   renderDonations();
   renderStats();
   renderSettings();
+  renderNoteModal();
 }
 </script>
 <script>
@@ -732,12 +810,13 @@ async function applyUpdate() {
 async function loadSnapshot() {
   if (snapshotPending) return;
   snapshotPending = true;
+  const snapshotRequestId = ++currentStartedSequence;
   try {
     const response = await fetch('/admin/api/snapshot');
     const data = await readResponse(response);
     if (!Array.isArray(data.users) || !Array.isArray(data.recent) || !Array.isArray(data.donations)) throw new Error('Некорректный снимок данных');
     state.paused = Boolean(data.paused);
-    state.users = data.users.map(normalizeUser);
+    state.users = data.users.map(user => normalizeUser(user, snapshotRequestId));
     state.recent = data.recent.map(item => ({ displayName: String(item.displayName), createdUtc: item.createdUtc }));
     state.donations = data.donations.map(item => ({
       donationId: String(item.donationId),
@@ -795,6 +874,30 @@ async function sendPaid(userId, delta, requestId) {
   throw new Error('Запрос не выполнен');
 }
 
+async function sendNote(userId, note, requestId) {
+  const parameters = new URLSearchParams({ userId, requestId });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('/admin/api/user/note?' + parameters.toString(), {
+        method: 'POST',
+        headers: { 'X-TipBot-Local': '1', 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: note
+      });
+      try {
+        return await readResponse(response);
+      } catch (error) {
+        if (!error.status) error.status = response.status;
+        throw error;
+      }
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
 function replaceUser(user) {
   const normalized = normalizeUser(user);
   const index = state.users.findIndex(item => item.twitchUserId === normalized.twitchUserId);
@@ -842,6 +945,94 @@ function openModal(user) {
 function closeModal() {
   modal.classList.remove('open');
   modalUserId = null;
+}
+
+function renderNoteModal(forceValue = false) {
+  if (noteModalUserId === null) return;
+  const user = state.users.find(item => item.twitchUserId === noteModalUserId);
+  if (!user) return;
+  noteModalName.textContent = user.displayName;
+  if (forceValue || (!noteEditing && !noteSaving)) noteText.value = user.note;
+  noteText.readOnly = !noteEditing || noteSaving;
+  noteText.disabled = noteSaving;
+  noteCard.classList.toggle('editing', noteEditing);
+  noteClose.disabled = noteSaving;
+  noteEdit.hidden = noteEditing;
+  noteSave.hidden = !noteEditing;
+  noteCancel.hidden = !noteEditing;
+  noteEdit.disabled = noteSaving;
+  noteSave.disabled = noteSaving;
+  noteCancel.disabled = noteSaving;
+}
+
+function openNoteModal(user) {
+  if (noteSaving) return;
+  noteModalUserId = user.twitchUserId;
+  noteEditing = false;
+  noteSaving = false;
+  renderNoteModal(true);
+  noteModal.classList.add('open');
+  noteEdit.focus();
+}
+
+function closeNoteModal() {
+  if (noteSaving || noteModalUserId === null) return;
+  const userId = noteModalUserId;
+  noteModal.classList.remove('open');
+  noteModalUserId = null;
+  noteEditing = false;
+  renderUsers();
+  const freshButton = Array.from(rows.querySelectorAll('.note-open'))
+    .find(button => button.dataset.userId === userId);
+  if (freshButton) freshButton.focus();
+}
+
+function editNote() {
+  if (noteEditing || noteSaving || noteModalUserId === null) return;
+  noteEditing = true;
+  renderNoteModal();
+  noteText.focus();
+}
+
+function cancelNoteEdit() {
+  if (!noteEditing || noteSaving) return;
+  noteEditing = false;
+  renderNoteModal(true);
+  noteEdit.focus();
+}
+
+async function saveNote() {
+  if (!noteEditing || noteSaving || noteModalUserId === null) return;
+  const userId = noteModalUserId;
+  const draft = noteText.value;
+  if (draft.length > 1000) {
+    toast('Заметка не должна превышать 1000 символов.', true);
+    noteText.focus();
+    return;
+  }
+  const requestId = crypto.randomUUID();
+  noteSaving = true;
+  renderUsers();
+  renderNoteModal();
+  try {
+    const data = await sendNote(userId, draft, requestId);
+    if (!data || data.ok !== true || !data.user) throw new Error('Некорректный ответ сервера');
+    const canonicalNote = String(data.user.note || '');
+    noteOverrides.set(userId, { note: canonicalNote, snapshotStartedAtSave: currentStartedSequence });
+    replaceUser(data.user);
+    noteEditing = false;
+    noteSaving = false;
+    renderUsers();
+    renderNoteModal(true);
+    noteEdit.focus();
+    toast(data.duplicate ? 'Заметка уже была сохранена' : 'Заметка сохранена');
+  } catch (error) {
+    noteSaving = false;
+    renderUsers();
+    renderNoteModal();
+    noteText.focus();
+    toast('Не удалось сохранить заметку: ' + error.message, true);
+  }
 }
 
 async function refreshAvatar(userId) {
@@ -928,7 +1119,16 @@ document.getElementById('toggle').addEventListener('click', togglePause);
 document.getElementById('updateButton').addEventListener('click', handleUpdateButton);
 document.getElementById('close').addEventListener('click', closeModal);
 modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
-document.addEventListener('keydown', event => { if (event.key === 'Escape' && modal.classList.contains('open')) closeModal(); });
+noteClose.addEventListener('click', closeNoteModal);
+noteEdit.addEventListener('click', editNote);
+noteSave.addEventListener('click', saveNote);
+noteCancel.addEventListener('click', cancelNoteEdit);
+noteModal.addEventListener('click', event => { if (event.target === noteModal) closeNoteModal(); });
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  if (noteModal.classList.contains('open')) closeNoteModal();
+  else if (modal.classList.contains('open')) closeModal();
+});
 
 const tabs = Array.from(document.querySelectorAll('.tab'));
 function showPage(page) {

@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "ebsUrl": "wss://example.invalid/ws/tipbot",
+  "channelId": "123456789",
+  "channelToken": "REPLACE_WITH_PER_CHANNEL_TOKEN"
+}

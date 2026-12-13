@@ -6,10 +6,14 @@ public sealed class TwitchUserInfo
 {
     public string UserId { get; set; }
     public string UserLogin { get; set; }
+    public string UserName { get; set; }
 }
 
 public sealed class TwitchUserInfoEx
 {
+    public string UserId { get; set; }
+    public string UserLogin { get; set; }
+    public string UserName { get; set; }
     public string ProfileImageUrl { get; set; }
 }
 
@@ -29,6 +33,7 @@ public class CPHHost : IInlineInvokeProxy
     public void SendMessage(string message, bool useBot = true, bool fallback = true) { }
     public TwitchUserInfo TwitchGetBot() { return null; }
     public TwitchUserInfo TwitchGetBroadcaster() { return null; }
+    public TwitchUserInfo TwitchGetUserInfoById(string userId) { return null; }
     public TwitchUserInfoEx TwitchGetExtendedUserInfoById(string userId) { return null; }
     public TwitchUserInfoEx TwitchGetExtendedUserInfoByLogin(string login) { return null; }
     public bool ObsIsStreaming(int connection = 0) { return false; }

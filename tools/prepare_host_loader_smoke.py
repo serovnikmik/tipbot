@@ -16,9 +16,16 @@ if WORK.exists():
     shutil.rmtree(WORK)
 (RUNTIME / "bin").mkdir(parents=True)
 (RUNTIME / "config").mkdir()
-for name in ("TipBot.dll", "System.Data.SQLite.dll", "e_sqlite3.dll"):
+for name in (
+    "TipBot.dll", "System.Data.SQLite.dll", "e_sqlite3.dll",
+    "System.Net.WebSockets.Client.dll", "System.Net.WebSockets.dll", "System.Runtime.Serialization.dll",
+    "System.Runtime.Serialization.Formatters.dll", "System.Runtime.Serialization.Json.dll",
+    "System.Runtime.Serialization.Primitives.dll", "System.Runtime.Serialization.Xml.dll",
+):
     shutil.copyfile(RELEASE / name, RUNTIME / "bin" / name)
 shutil.copyfile(ROOT / "config" / "settings.json", RUNTIME / "config" / "settings.json")
+shutil.copyfile(ROOT / "config" / "extension.local.example.json",
+                RUNTIME / "config" / "extension.local.example.json")
 shutil.copytree(ROOT / "overlay", RUNTIME / "overlay")
 shutil.copytree(ROOT / "admin", RUNTIME / "admin")
 shutil.copytree(ROOT / "assets", RUNTIME / "assets")

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Static adapter/host-contract checks complementing Roslyn and .sb validation."""
 from pathlib import Path
+import ast
+import base64
 import hashlib
 import re
+import xml.etree.ElementTree as ET
 
 from adapter_isolation import validate_central_isolation, validate_minimal_wrapper
-from build_patched_sb import decode_sb
+from build_patched_sb import decode_sb, normalized
 from native_chat_schema import RESPONSE_ACTIONS, native_chat_response, native_response_guard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,6 +16,7 @@ SOURCE = (ROOT / "streamerbot" / "TipBotAdapter.cs").read_text(encoding="utf-8-s
 CORE = (ROOT / "src" / "TipBot" / "DonationOperations.cs").read_text(encoding="utf-8-sig")
 ADMIN_CORE = (ROOT / "src" / "TipBot" / "AdminGrantOperations.cs").read_text(encoding="utf-8-sig")
 OVERLAY_CORE = (ROOT / "src" / "TipBot" / "LocalOverlayService.cs").read_text(encoding="utf-8-sig")
+EXTENSION_CORE = (ROOT / "src" / "TipBot" / "ExtensionBridge.cs").read_text(encoding="utf-8-sig")
 OVERLAY_HTML = (ROOT / "overlay" / "index.html").read_text(encoding="utf-8-sig")
 INTEGRATION = (ROOT / "third_party" / "streamer.bot-donationAlerts" / "integration.cs").read_text(encoding="utf-8-sig")
 
@@ -27,6 +31,13 @@ for method in (
     "RetryOutbox", "Startup", "OnlineBackup",
 ):
     require("public bool " + method + "()", "public parameterless bool " + method)
+
+require("public object HandleExtensionTip(object command)", "reflection-only extension tip handler")
+require('"extension:" + channelId + ":" + requestId', "extension channel/request idempotency key")
+require('Path.Combine(RuntimeRoot, "config", "extension.local.json")', "excluded local extension credential path")
+require("info.UserLogin", "trusted extension Twitch login")
+require("info.UserName", "trusted extension Twitch display name")
+require("info.UserId", "trusted extension Twitch ID consistency check")
 
 for arg in ("msgId", "userId", "userName", "user"):
     require('TryRequiredArg("' + arg + '"', "official Twitch chat argument " + arg)
@@ -103,8 +114,67 @@ if (send_chat.count('CPH.SetArgument("tipBotResponse", message);') != 1
         or '"TipBot response diagnostic: broadcaster-ready=false; diagnostic=" + ex.GetType().Name' not in send_chat
         or send_chat.find("CPH.TwitchGetBot()") > send_chat.find('CPH.SetArgument("tipBotResponse", message);')
         or send_chat.find("CPH.TwitchGetBroadcaster()") > send_chat.find('CPH.SetArgument("tipBotResponse", message);')
-        or "CPH.SendMessage" in SOURCE or "ex.Message" in send_chat):
+        or "CPH.SendMessage" in send_chat or SOURCE.count("CPH.SendMessage(") != 1
+        or "CPH.SendMessage(message, true, false);" not in SOURCE or "ex.Message" in send_chat):
     raise SystemExit("SendChat must log sanitized Info bot/broadcaster guard diagnostics before only setting tipBotResponse")
+
+extension_handler = SOURCE.split("public object HandleExtensionTip(object command)", 1)[1].split(
+    "private bool ProcessTip", 1)[0]
+shared_tip = SOURCE.split("private bool ProcessTip", 1)[1].split("public bool BalanceCommand()", 1)[0]
+if ("TryReadChatIdentity" in extension_handler or "userName" in extension_handler
+        or "CPH.TwitchGetUserInfoById(viewerId)" not in extension_handler
+        or "ProcessTip(\"extension:\" + channelId + \":\" + requestId" not in extension_handler):
+    raise SystemExit("Extension identity must come only from CPH and enter the shared ensure/consume path")
+for needle in (
+    'InvokeEngine(engine, "EnsureUserAndDailyGrant"', 'InvokeEngine(engine, "ConsumeTip"',
+    "TipResponseMessage(result, displayName)", "DispatchPending(engine, 100)",
+    "if (directChat) SendExtensionChat(response);", "if (!(bool)Get(result, \"IsDuplicate\")",
+):
+    if needle not in shared_tip:
+        raise SystemExit("Chat/extension shared tip contract missing: " + needle)
+for needle in (
+    '"TipBot.ExtensionTipResult"', '"tip_result"', '"no_balance"', '"user_not_found"',
+    'Get(result, "SpentBalance").ToString().ToLowerInvariant()',
+):
+    if needle not in shared_tip:
+        raise SystemExit("Explicit extension result DTO mapping missing: " + needle)
+if SOURCE.count("ProcessTip(") < 3:
+    raise SystemExit("Both native and extension handlers must call the shared tip path")
+
+adapter_dispose = SOURCE.split("public void Dispose()", 1)[1].split("public bool Execute()", 1)[0]
+if (adapter_dispose.find("ShutdownExtensionBridge()") < 0
+        or adapter_dispose.find("ShutdownExtensionBridge()") > adapter_dispose.find("ShutdownOverlay()")):
+    raise SystemExit("Extension bridge must dispose before the overlay")
+startup = SOURCE.split("public bool Startup()", 1)[1].split("public bool OnlineBackup()", 1)[0]
+if (startup.find("StartExtensionBridge()") < startup.find("Invoke(overlay, \"Start\"")
+        or startup.find("StartExtensionBridge()") > startup.find("DispatchPending(engine, 100)")
+        or "return LogFailure(\"extension bridge startup" in startup):
+    raise SystemExit("Extension startup must follow overlay init, return quickly, and not break recovery")
+for needle in (
+    "ClientWebSocket", "Task.Run(RunAsync)", "DataContractJsonSerializer", "MaxMessageBytes = 64 * 1024",
+    "frame.EndOfMessage", "ExtensionMessageBuffer", "_sendLock.WaitAsync(cancellationToken)",
+    "Task.Delay(TimeSpan.FromSeconds(reconnectDelaySeconds), _dispose.Token)",
+    "_dispose.Cancel()", "socket.Abort()", "worker.GetAwaiter().GetResult()",
+    '"X-Channel-Id"', '"Authorization"', '"Bearer " + _channelToken',
+    'endpoint.Scheme, "wss"', "_handler(command)", "if (_dispose.IsCancellationRequested) return;",
+):
+    if needle not in EXTENSION_CORE:
+        raise SystemExit("Extension transport contract missing: " + needle)
+if EXTENSION_CORE.count("Task.Run(") != 1:
+    raise SystemExit("Exactly one extension bridge worker is intentional and required")
+for forbidden in ("ServerCertificateValidationCallback", "RemoteCertificateValidationCallback", "ws://"):
+    if forbidden in EXTENSION_CORE:
+        raise SystemExit("Extension transport must use normal certificate validation and wss only: " + forbidden)
+log_failure = EXTENSION_CORE.split("private void LogFailure", 1)[1].split("private void ThrowIfDisposed", 1)[0]
+if any(value in log_failure for value in ("_channelToken", "_endpoint", "ex.Message")):
+    raise SystemExit("Extension failures must never log tokens, URLs with data, or raw exception messages")
+example = (ROOT / "config" / "extension.local.example.json").read_text(encoding="utf-8-sig")
+gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8-sig")
+if ('"enabled": false' not in example or "example.invalid" not in example
+        or "REPLACE_WITH_PER_CHANNEL_TOKEN" not in example
+        or "**/extension.local.json" not in gitignore
+        or (ROOT / "config" / "extension.local.json").exists()):
+    raise SystemExit("Extension local credentials must be disabled, placeholder-only, excluded, and absent from public config")
 
 dispatch_one = SOURCE.split("private void DispatchOne", 1)[1].split(
     "private object GetOverlayService", 1)[0]
@@ -380,7 +450,9 @@ print("Invariant decimal producer/parser and per-send outbox claim contracts: OK
 print("Baseline-before-subscribe plus second reconciliation, retryable conversion, paged gap logging: OK")
 print("DA Any plus additional exact/range routing, retry/dead-letter cap, startup and backup: OK")
 print("Stable external ID format: exactly 32 characters: OK")
-print("No adapter worker threads, timers, tasks or second process: OK")
+print("No adapter worker threads/timers/tasks; exactly one TipBot.dll extension worker; no second process: OK")
+print("Extension wss auth/64KiB fragmented transport, serialized sends, reconnect/dispose and token-safe logs: OK")
+print("Reflection-only trusted extension identity, shared tip path/DTOs, local disabled config and direct error chat: OK")
 print("Generic chat action has no command execution: OK")
 print("Central has zero TipBot/SQLite compile types/references; negative isolation checks: OK")
 print("Central explicitly loads native SQLite, managed SQLite, then TipBot; reflection unwraps exceptions: OK")
@@ -421,8 +493,10 @@ for needle in ("TemporaryDirectory", "patcher.ACTIONS = actions_path", "patcher.
 smoke_stubs = (ROOT / "tools" / "HostLoaderSmokeStubs.cs").read_text(encoding="utf-8-sig")
 if ("DispatchNativeResponse" not in smoke_stubs or "string.IsNullOrWhiteSpace(message)" not in smoke_stubs
         or "TwitchGetBroadcaster" not in smoke_stubs or "BroadcasterReadCount" not in smoke_stubs
-        or "SendMessage" in smoke_stubs):
-    raise SystemExit("Runtime smoke must model the native empty guard and expose no CPH.SendMessage")
+        or smoke_stubs.count("public void SendMessage(") != 1
+        or "public void SendMessage(string message, bool useBot = true, bool fallback = true)" not in smoke_stubs
+        or "DirectMessages" not in smoke_stubs or "if (!useBot || fallback)" not in smoke_stubs):
+    raise SystemExit("Runtime smoke must model native empty guards and one recording-only bot/no-fallback extension send")
 print("Combined closed-host two-file patch, exact command/trigger IDs and disposable fixture contracts: OK")
 print("Response argument handoff, per-response sanitized Info bot/broadcaster diagnostics and native empty-message guard are enforced by static/runtime-smoke contracts: OK")
 admin_patch = (ROOT / "tools" / "patch_live_admin_grant.py").read_text(encoding="utf-8-sig")
@@ -571,14 +645,15 @@ admin_html = (ROOT / "admin" / "index.html").read_text(encoding="utf-8-sig")
 schema = (ROOT / "src" / "TipBot" / "Internal" / "SchemaMigrations.cs").read_text(encoding="utf-8-sig")
 tip_core = (ROOT / "src" / "TipBot" / "TipOperations.cs").read_text(encoding="utf-8-sig")
 for needle in (
-    "CurrentVersion = 4", "CREATE TABLE IF NOT EXISTS app_state", "INSERT OR IGNORE INTO app_state",
+    "CurrentVersion = 5", "CREATE TABLE IF NOT EXISTS app_state", "INSERT OR IGNORE INTO app_state",
     "CREATE TABLE IF NOT EXISTS donations", "free_granted BETWEEN 0 AND 3",
-    "tips_paused", "ApplyVersion3",
+    "tips_paused", "ApplyVersion3", "ApplyVersion5", "admin_note TEXT NOT NULL DEFAULT ''",
 ):
     if needle not in schema:
         raise SystemExit("Missing additive admin pause schema contract: " + needle)
 for needle in (
     "GetAdminPanelSnapshot", "GetTipsPaused", "SetTipsPaused", "AdjustPaidBalance",
+    "SetAdminUserNote", "AdminPanelNoteEvent", "MaxAdminUserNoteLength = 1000",
     "AdminPanelAdjustEvent", "_database.Write", "event_type = 'donation' AND paid_delta > 0",
     "ORDER BY ledger.ledger_id DESC", "AdminPaidAdjustmentOutcome.NoBalance",
 ):
@@ -593,13 +668,17 @@ if "приём типов приостановлен." not in paused_branch or "
     raise SystemExit("Paused adapter branch must respond without dispatch or spending")
 for needle in (
     "/admin/api/snapshot", "/admin/api/pause", "/admin/api/paid", "/admin/api/avatar",
-    "X-TipBot-Local", "Sec-Fetch-Site", "same-origin", "AdminAvatarUrl", "_avatarSync",
+    "/admin/api/user/note", "TryReadAdminNote", "MaxAdminNoteBodyBytes = 4000",
+    "new UTF8Encoding(false, true)", "X-TipBot-Local", "Sec-Fetch-Site", "same-origin",
+    "AdminAvatarUrl", "_avatarSync",
 ):
     if needle not in OVERLAY_CORE:
         raise SystemExit("Missing local admin API/security/avatar contract: " + needle)
 for needle in (
     "formatAmount", "100000n", "7ch", "crypto.randomUUID()", "X-TipBot-Local",
-    "/admin/api/snapshot", "/admin/api/paid", "/admin/api/avatar", "textContent",
+    "/admin/api/snapshot", "/admin/api/paid", "/admin/api/avatar", "/admin/api/user/note",
+    "openNoteModal", "saveNote", "cancelNoteEdit", "noteOverrides", "snapshotStartedAtSave",
+    "noteEdit", "noteSave", "noteCancel", "textContent",
 ):
     if needle not in admin_html:
         raise SystemExit("Missing production admin UI contract: " + needle)
@@ -615,6 +694,8 @@ for path, needle in (
 ):
     if needle not in path.read_text(encoding="utf-8-sig"):
         raise SystemExit("Admin deployment/package contract missing in " + path.name)
+if '"CHANGELOG_RU.md": "CHANGELOG_RU.md"' not in (ROOT / "tools" / "package_friend_release.py").read_text(encoding="utf-8-sig"):
+    raise SystemExit("Friend package must include the Russian version changelog")
 avatar_session = (ROOT / "src" / "TipBot" / "AvatarSessionOperations.cs").read_text(encoding="utf-8-sig")
 donation_journal = (ROOT / "src" / "TipBot" / "DonationOperations.cs").read_text(encoding="utf-8-sig")
 for needle in (
@@ -654,7 +735,7 @@ for needle in (
 ):
     if needle not in admin_html:
         raise SystemExit("Missing fifth pricing tab/revenue/compact UI contract: " + needle)
-print("Admin v4 pause, 3+3 initialization, paid idempotency, donation journal/test stats, runtime pricing, RUB revenue, lazy session avatars and compact five-tab UI contracts: OK")
+print("Admin v5 notes/pause, 3+3 initialization, paid/note idempotency, donation journal/test stats, runtime pricing, RUB revenue, lazy session avatars and compact five-tab UI contracts: OK")
 
 updater = (ROOT / "tools" / "update_tipbot.ps1").read_text(encoding="utf-8-sig")
 updater_test = (ROOT / "tools" / "test_update_tipbot.py").read_text(encoding="utf-8-sig")
@@ -692,3 +773,88 @@ for needle in ("UpdaterProject", "TipBotUpdater.exe", "StagedUpdaterOutput"):
     if needle not in (ROOT / "tools" / "deploy_tipbot.ps1").read_text(encoding="utf-8-sig"):
         raise SystemExit("Missing updater deploy contract: " + needle)
 print("Single-source version, GitHub stable check, six-hour UI deadline, icon states, updater package/deploy and isolated process contracts: OK")
+
+# Release gate: the bridge facades must be explicit private references and every
+# distribution path must carry the complete runtime plus only the public example.
+private_references = {
+    "System.Net.WebSockets.Client": r"$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.Client.dll",
+    "System.Net.WebSockets": r"$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Net.WebSockets.dll",
+    "System.Runtime.Serialization": r"$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.Serialization.dll",
+    "System.Runtime.Serialization.Formatters": r"$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Formatters.dll",
+    "System.Runtime.Serialization.Json": r"$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Json.dll",
+    "System.Runtime.Serialization.Primitives": r"$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Primitives.dll",
+    "System.Runtime.Serialization.Xml": r"$(RestorePackagesPath)\microsoft.netframework.referenceassemblies.net48\1.0.3\build\.NETFramework\v4.8\Facades\System.Runtime.Serialization.Xml.dll",
+}
+project_root = ET.parse(ROOT / "src" / "TipBot" / "TipBot.csproj").getroot()
+references = project_root.findall(".//Reference")
+references_by_name = {reference.get("Include"): reference for reference in references}
+if len(references) != len(private_references) or len(references_by_name) != len(references):
+    raise SystemExit("TipBot.csproj must contain exactly the seven explicit release-gate references")
+for name, hint_path in private_references.items():
+    reference = references_by_name.get(name)
+    if (reference is None or reference.findtext("Private") != "true"
+            or reference.findtext("HintPath") != hint_path):
+        raise SystemExit("Missing exact Private=true reference/HintPath: " + name)
+
+release_binaries = (
+    "TipBot.dll", "System.Data.SQLite.dll", "e_sqlite3.dll",
+    "System.Net.WebSockets.Client.dll", "System.Net.WebSockets.dll", "System.Runtime.Serialization.dll",
+    "System.Runtime.Serialization.Formatters.dll", "System.Runtime.Serialization.Json.dll",
+    "System.Runtime.Serialization.Primitives.dll", "System.Runtime.Serialization.Xml.dll",
+)
+package_source = (ROOT / "tools" / "package_friend_release.py").read_text(encoding="utf-8-sig")
+package_tree = ast.parse(package_source)
+package_files = next(
+    ast.literal_eval(node.value) for node in package_tree.body
+    if isinstance(node, ast.Assign)
+    and any(isinstance(target, ast.Name) and target.id == "PACKAGE_FILES" for target in node.targets)
+)
+for name in release_binaries:
+    source_name = "src/TipBot/bin/x64/Release/net48/" + name
+    if package_files.get(source_name) != "bin/" + name:
+        raise SystemExit("Friend package is missing exact runtime mapping: " + name)
+if package_files.get("config/extension.local.example.json") != "config/extension.local.example.json":
+    raise SystemExit("Friend package is missing the public extension config example")
+
+deploy_source = (ROOT / "tools" / "deploy_tipbot.ps1").read_text(encoding="utf-8-sig")
+smoke_prepare = (ROOT / "tools" / "prepare_host_loader_smoke.py").read_text(encoding="utf-8-sig")
+package_verifier = (ROOT / "src" / "TipBotUpdater" / "PackageVerifier.cs").read_text(encoding="utf-8-sig")
+for name in release_binaries:
+    for label, text in (("deploy", deploy_source), ("host smoke", smoke_prepare),
+                        ("updater verifier", package_verifier)):
+        if name not in text:
+            raise SystemExit(label + " is missing required runtime payload: " + name)
+for name in ("config/settings.json", "config/extension.local.example.json"):
+    if '"' + name + '"' not in package_verifier:
+        raise SystemExit("Updater verifier is missing required config payload: " + name)
+if ("config\\extension.local.example.json" not in deploy_source
+        or "extension.local.json" in deploy_source):
+    raise SystemExit("Deploy must copy only the public extension example, never real local credentials")
+if ('ROOT / "config" / "extension.local.example.json"' not in smoke_prepare
+        or 'RUNTIME / "config" / "extension.local.example.json"' not in smoke_prepare):
+    raise SystemExit("Host smoke must copy the public extension example")
+
+if import_document.get("meta", {}).get("version") != version_text:
+    raise SystemExit("tipbot.sb metadata version is stale; rebuild it from VERSION")
+export_sources = {
+    "TipBot Code": "TipBotAdapter.cs",
+    "TipBot Chat Message": "ChatMessageAction.cs",
+    "TipBot Tip Command": "TipCommandAction.cs",
+    "TipBot Balance Command": "BalanceCommandAction.cs",
+    "TipBot Admin Grant": "AdminGrantAction.cs",
+    "TipBot Donation": "DonationAction.cs",
+    "TipBot Outbox Retry": "OutboxRetryAction.cs",
+    "TipBot Startup": "StartupAction.cs",
+    "TipBot Online Backup": "BackupAction.cs",
+}
+for action in import_document["data"]["actions"]:
+    source_name = export_sources[action["name"]]
+    embedded = base64.b64decode(action["subActions"][0]["byteCode"], validate=True).decode("utf-8-sig")
+    source = (ROOT / "streamerbot" / source_name).read_text(encoding="utf-8-sig")
+    if normalized(embedded) != normalized(source):
+        raise SystemExit("tipbot.sb embedded C# is stale: " + source_name)
+sb_bytes = (ROOT / "streamerbot" / "tipbot.sb").read_bytes()
+sb_sidecar = (ROOT / "streamerbot" / "tipbot.sb.sha256").read_text(encoding="ascii")
+if sb_sidecar != hashlib.sha256(sb_bytes).hexdigest() + "  tipbot.sb\n":
+    raise SystemExit("tipbot.sb checksum sidecar is stale")
+print("Release gate: seven Private=true references, ten-DLL/package/deploy/smoke/updater payloads, public example and fresh .sb export: OK")

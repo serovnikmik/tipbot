@@ -1,19 +1,22 @@
+# Local SDK/NuGet caches
+.dotnet-home/
+.nuget/
+
+# Build and test outputs (runtime binaries under deploy/TipBot/bin are intentional)
 **/bin/
 **/obj/
 **/packages/
+!deploy/TipBot/bin/
+!deploy/TipBot/bin/**
 **/__pycache__/
 *.py[cod]
 TestResults/
-.dotnet-home/
-.nuget/
-/deploy/
-/logs/
-/release_repo/
-*.zip
-*.zip.sha256
-*.log
-*.bak
-*.tmp
+
+# Release archives are generated artifacts
+/deploy/*.zip
+/deploy/*.zip.sha256
+
+# Secrets, OAuth state and personal host configuration
 .env
 .env.*
 **/auth.db
@@ -21,6 +24,8 @@ TestResults/
 **/*tokens*.json
 **/globalVariables.json
 **/globals.json
+
+# Runtime state must never be committed or packaged
 *.db
 *.db-wal
 *.db-shm
@@ -29,3 +34,27 @@ TestResults/
 *.sqlite3
 **/data/
 **/backups/
+**/logs/
+*.log
+*.bak
+*.tmp
+
+.secrets/
+**/extension.local.json
+
+# Local Python EBS environment and tooling caches
+/ebs/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Keep the non-secret configuration template trackable.
+!/ebs/.env.example
+
+extension/dist/
+
+# Intermediate TipButton design files; production assets live in extension/assets.
+/assets/shard.jpg
+/assets/shard_icon.png
+/assets/tip_button_active.png
+/assets/tip_button_inactive.png

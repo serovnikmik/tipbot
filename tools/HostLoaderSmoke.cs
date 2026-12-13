@@ -33,14 +33,27 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         CPHInline_TipBotAdapterSmoke adapter = new CPHInline_TipBotAdapterSmoke();
         if (adapter.Execute()) throw new InvalidOperationException("Standalone central Execute must return false.");
         Require(adapter.Startup(), "Startup");
+        if (ExtensionBridgeState(adapter) != null)
+            throw new InvalidOperationException("Missing extension.local.json did not leave the bridge disabled.");
         if (!CPHHost.Logs.Contains("INFO: TipBot Twitch diagnostic: bot-ready=true; login=smoke_bot"))
             throw new InvalidOperationException("Startup did not log the sanitized ready bot identity.");
+        File.WriteAllText(Path.Combine(tipBotRoot, "config", "extension.local.json"),
+            "{\"enabled\":false}", new UTF8Encoding(false));
         CPHHost.Bot = null;
         Require(adapter.Startup(), "Startup with unavailable bot");
+        if (ExtensionBridgeState(adapter) != null)
+            throw new InvalidOperationException("Disabled extension.local.json started a bridge.");
         if (!CPHHost.Logs.Contains("WARN: TipBot Twitch diagnostic: bot-ready=false; bot-only sends exit before Helix"))
             throw new InvalidOperationException("Startup did not log the unavailable bot diagnostic.");
+        File.WriteAllText(Path.Combine(tipBotRoot, "config", "extension.local.json"),
+            "{\"enabled\":true,\"ebsUrl\":\"ws://example.invalid/ws/tipbot\","
+            + "\"channelId\":\"123456\",\"channelToken\":\"not-a-real-token\"}", new UTF8Encoding(false));
         CPHHost.BotError = new InvalidOperationException("sensitive diagnostic detail");
-        Require(adapter.Startup(), "Startup with bot diagnostic exception");
+        Require(adapter.Startup(), "Startup with bot diagnostic exception and invalid extension config");
+        if (ExtensionBridgeState(adapter) != null
+            || !CPHHost.Logs.Any(line => line.StartsWith(
+                "ERROR: TipBot extension bridge startup; existing recovery remains available failed (", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Invalid enabled extension configuration was not parsed/rejected without breaking startup recovery.");
         if (!CPHHost.Logs.Contains("WARN: TipBot Twitch diagnostic failed (InvalidOperationException).")
             || CPHHost.Logs.Any(line => line.Contains("sensitive diagnostic detail")))
             throw new InvalidOperationException("Bot diagnostic exception logging was not sanitized by type only.");
@@ -289,6 +302,79 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             || CPHHost.BroadcasterReadCount != CPHHost.NonemptyResponseCount)
             throw new InvalidOperationException("Every native response must have exactly one preceding bot and broadcaster guard diagnostic.");
 
+        // Extension commands use trusted host identity, the same ensure/consume path,
+        // direct bot/no-fallback error chat, and stable per-channel idempotency keys.
+        const string extensionChannel = "555666777";
+        const string extensionViewer = "987654321";
+        CPHHost.IsStreaming = true;
+        SetExtensionUser(adapter, new TwitchUserInfoEx
+        {
+            UserId = extensionViewer,
+            UserLogin = "trusted_extension_login",
+            UserName = "Trusted_Extension_Name",
+            ProfileImageUrl = null
+        });
+        int extensionBaseQueue = QueueCount(overlay);
+        int directCount = CPHHost.DirectMessages.Count;
+        object extensionFirst = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000001", extensionChannel, extensionViewer));
+        RequireExtension(extensionFirst, "success", false, "2", "3", "free");
+        string extensionOutbox = (string)Property(extensionFirst, "OutboxId");
+        if (string.IsNullOrWhiteSpace(extensionOutbox)
+            || QueueCount(overlay) != extensionBaseQueue + 1
+            || CPHHost.DirectMessages.Count != directCount)
+            throw new InvalidOperationException("Initial extension tip did not preserve 3+3 initialization, outbox dispatch, or silent success.");
+        object extensionDuplicate = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000001", extensionChannel, extensionViewer));
+        RequireExtension(extensionDuplicate, "success", true, "2", "3", "free");
+        if ((string)Property(extensionDuplicate, "OutboxId") != extensionOutbox
+            || QueueCount(overlay) != extensionBaseQueue + 1
+            || CPHHost.DirectMessages.Count != directCount)
+            throw new InvalidOperationException("Same-key extension idempotency spent twice, duplicated an alert, or emitted chat.");
+
+        Invoke(engine, "SetTipsPaused", new object[] { true });
+        object extensionPaused = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000002", extensionChannel, extensionViewer));
+        RequireExtension(extensionPaused, "paused", false, "2", "3", "none");
+        object extensionPausedDuplicate = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000002", extensionChannel, extensionViewer));
+        RequireExtension(extensionPausedDuplicate, "paused", true, "2", "3", "none");
+        if (CPHHost.DirectMessages.Count != directCount + 2
+            || CPHHost.DirectMessages[CPHHost.DirectMessages.Count - 1]
+                != "@Trusted_Extension_Name: приём типов приостановлен."
+            || QueueCount(overlay) != extensionBaseQueue + 1)
+            throw new InvalidOperationException("Paused extension result/direct-chat/no-dispatch parity failed.");
+
+        Invoke(engine, "SetTipsPaused", new object[] { false });
+        for (int i = 0; i < 5; i++)
+        {
+            object spent = adapter.HandleExtensionTip(ExtensionCommand(
+                tipBot, "extension-spend-0000000" + i, extensionChannel, extensionViewer));
+            if ((string)Property(spent, "Outcome") != "success")
+                throw new InvalidOperationException("Extension balance exhaustion setup failed.");
+        }
+        int exhaustedQueue = QueueCount(overlay);
+        object extensionEmpty = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000003", extensionChannel, extensionViewer));
+        RequireExtension(extensionEmpty, "no_balance", false, "0", "0", "none");
+        object extensionEmptyDuplicate = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000003", extensionChannel, extensionViewer));
+        RequireExtension(extensionEmptyDuplicate, "no_balance", true, "0", "0", "none");
+        if (CPHHost.DirectMessages.Count != directCount + 4
+            || CPHHost.DirectMessages[CPHHost.DirectMessages.Count - 1]
+                != "@Trusted_Extension_Name Нет доступных типов. Ежедневные: 0; платные: 0."
+            || QueueCount(overlay) != exhaustedQueue)
+            throw new InvalidOperationException("No-balance extension result/direct-chat/no-dispatch parity failed.");
+
+        CPHHost.ExtendedUser = null;
+        object extensionError = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-00000004", extensionChannel, extensionViewer));
+        RequireExtension(extensionError, "error", false, "0", "0", "none");
+        if (CPHHost.DirectMessages.Count != directCount + 5
+            || !CPHHost.DirectMessages[CPHHost.DirectMessages.Count - 1].Contains("Не удалось выполнить !tip"))
+            throw new InvalidOperationException("Extension identity failure did not return an explicit error and direct chat.");
+        CPHHost.ExtendedUser = null;
+
         adapter.Dispose();
         if ((bool)Property(overlay, "IsRunning"))
             throw new InvalidOperationException("Dispose did not stop the local overlay listener.");
@@ -332,6 +418,60 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         using (var response = (HttpWebResponse)request.GetResponse())
         using (var reader = new StreamReader(response.GetResponseStream()))
             return reader.ReadToEnd();
+    }
+
+    private static object ExtensionBridgeState(CPHInline_TipBotAdapterSmoke adapter)
+    {
+        return typeof(CPHInline_TipBotAdapterSmoke).GetField("_extensionBridge",
+            BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+    }
+
+    private static void SetExtensionUser(CPHInline_TipBotAdapterSmoke adapter, TwitchUserInfoEx user)
+    {
+        Type hostType = adapter.GetType().Assembly.GetType("CPHHost", true);
+        FieldInfo field = hostType.GetField("ExtendedUser", BindingFlags.Public | BindingFlags.Static);
+        if (field == null) throw new MissingFieldException(hostType.FullName, "ExtendedUser");
+        field.SetValue(null, user);
+        object assigned = field.GetValue(null);
+        if (assigned == null || ((TwitchUserInfoEx)assigned).UserLogin != user.UserLogin
+            || ((TwitchUserInfoEx)assigned).UserName != user.UserName)
+            throw new InvalidOperationException("Failed to initialize extension identity in the smoke AppDomain.");
+    }
+
+    private static object ExtensionCommand(Assembly tipBot, string requestId, string channelId, string viewerId)
+    {
+        object command = Activator.CreateInstance(tipBot.GetType("TipBot.ExtensionTipCommand", true));
+        SetProperty(command, "Type", "consume_tip");
+        SetProperty(command, "RequestId", requestId);
+        SetProperty(command, "ChannelId", channelId);
+        SetProperty(command, "ViewerId", viewerId);
+        return command;
+    }
+
+    private static void RequireExtension(object result, string outcome, bool duplicate,
+        string free, string paid, string spent)
+    {
+        if ((string)Property(result, "Type") != "tip_result"
+            || (string)Property(result, "Outcome") != outcome
+            || (bool)Property(result, "IsDuplicate") != duplicate
+            || (string)Property(result, "FreeBalance") != free
+            || (string)Property(result, "PaidBalance") != paid
+            || (string)Property(result, "SpentBalance") != spent)
+            throw new InvalidOperationException("Extension result DTO did not match the expected operation result. Actual: "
+                + string.Join("|", Property(result, "Type"), Property(result, "Outcome"),
+                    Property(result, "IsDuplicate"), Property(result, "FreeBalance"),
+                    Property(result, "PaidBalance"), Property(result, "SpentBalance")));
+    }
+
+    private static int QueueCount(object overlay)
+    {
+        object snapshot = Invoke(overlay, "GetQueueSnapshot");
+        return Count(snapshot, "Active") + Count(snapshot, "Pending");
+    }
+
+    private static void SetProperty(object target, string name, object value)
+    {
+        target.GetType().GetProperty(name).SetValue(target, value, null);
     }
 
     private static object OverlayService(CPHInline_TipBotAdapterSmoke adapter)
@@ -419,6 +559,8 @@ public static class HostLoaderSmoke
             Console.WriteLine("Central public methods and reflection DTO/results: OK");
             Console.WriteLine("Chat/tip/donation/admin-grant/duplicate/retry/backup and response arguments: OK");
             Console.WriteLine("Successful tip and duplicate admin grant dispatch no empty native response: OK");
+        Console.WriteLine("Extension missing/disabled/invalid local config remains offline without breaking startup recovery: OK");
+        Console.WriteLine("Extension trusted identity, 3+3 initialization, success/duplicate/pause/no-balance/error DTOs and direct error chat: OK");
             Console.WriteLine("Admin authorization: bool/string broadcaster+moderator, role strings, ID match; viewer/missing denied: OK");
             Console.WriteLine("External network calls: none (local recording stubs; loopback listener lifecycle only)");
             return 0;

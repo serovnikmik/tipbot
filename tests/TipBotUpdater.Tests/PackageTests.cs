@@ -109,6 +109,17 @@ namespace TipBotUpdater.Tests
             }
         }
 
+        internal static void MissingRequiredPayload()
+        {
+            foreach (string name in PackageTestData.RequiredPayload)
+            {
+                var files = PackageTestData.ValidFiles("1.2.3");
+                files.Remove(name);
+                PackageTestData.RebuildManifest(files);
+                Reject(files, "1.2.3");
+            }
+        }
+
         private static void Reject(Dictionary<string, byte[]> files, string expectedVersion)
         {
             using (DisposableDirectory temp = new DisposableDirectory())

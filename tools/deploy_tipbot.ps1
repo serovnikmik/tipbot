@@ -47,12 +47,20 @@ if ($InstallUpdater -and
     $UpdaterOutput = $StagedUpdaterOutput
 }
 
-$required = @('TipBot.dll', 'System.Data.SQLite.dll', 'e_sqlite3.dll')
+$required = @('TipBot.dll', 'System.Data.SQLite.dll', 'e_sqlite3.dll',
+    'System.Net.WebSockets.Client.dll', 'System.Net.WebSockets.dll', 'System.Runtime.Serialization.dll',
+    'System.Runtime.Serialization.Formatters.dll', 'System.Runtime.Serialization.Json.dll',
+    'System.Runtime.Serialization.Primitives.dll', 'System.Runtime.Serialization.Xml.dll')
 foreach ($name in $required) {
     $path = Join-Path $BuildOutput $name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required build artifact is missing: $path"
     }
+}
+
+$extensionExampleSource = Join-Path $TaskRoot 'config\extension.local.example.json'
+if (-not (Test-Path -LiteralPath $extensionExampleSource -PathType Leaf)) {
+    throw "Required public extension config example is missing: $extensionExampleSource"
 }
 
 $updaterRequired = @('TipBotUpdater.exe', 'TipBotUpdater.exe.config')
@@ -125,6 +133,7 @@ $runtimeConfig = Join-Path $config 'settings.json'
 if (-not (Test-Path -LiteralPath $runtimeConfig -PathType Leaf)) {
     Copy-Item -LiteralPath (Join-Path $TaskRoot 'config\settings.json') -Destination $runtimeConfig
 }
+Copy-Item -LiteralPath $extensionExampleSource -Destination (Join-Path $config 'extension.local.example.json') -Force
 
 Write-Host "TipBot deployed to $DeployRoot"
 if ($InstallUpdater) {

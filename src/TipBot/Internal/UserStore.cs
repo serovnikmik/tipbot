@@ -12,6 +12,7 @@ namespace TipBot.Internal
         internal long FreeBalance;
         internal long PaidBalance;
         internal string ChatColor;
+        internal string Note;
     }
 
     internal static class UserStore
@@ -19,7 +20,7 @@ namespace TipBot.Internal
         internal static UserRecord FindById(SQLiteConnection connection, string twitchUserId)
         {
             using (SQLiteCommand command = SqliteDatabase.Command(connection,
-                "SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color FROM users WHERE twitch_user_id = $id;"))
+                "SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note FROM users WHERE twitch_user_id = $id;"))
             {
                 command.Parameters.AddWithValue("$id", twitchUserId);
                 using (SQLiteDataReader reader = command.ExecuteReader())
@@ -33,7 +34,7 @@ namespace TipBot.Internal
         {
             var users = new List<UserRecord>();
             using (SQLiteCommand command = SqliteDatabase.Command(connection,
-                @"SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color
+                @"SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note
                   FROM users WHERE normalized_login = $name OR normalized_display_name = $name
                   ORDER BY twitch_user_id;"))
             {
@@ -85,6 +86,14 @@ WHERE twitch_user_id = $id;",
                 SqliteDatabase.Parameter("$now", nowUtc), SqliteDatabase.Parameter("$id", id));
         }
 
+        internal static void UpdateNote(SQLiteConnection connection, string id, string note, string nowUtc)
+        {
+            SqliteDatabase.Execute(connection,
+                "UPDATE users SET admin_note = $note, updated_utc = $now WHERE twitch_user_id = $id;",
+                SqliteDatabase.Parameter("$note", note), SqliteDatabase.Parameter("$now", nowUtc),
+                SqliteDatabase.Parameter("$id", id));
+        }
+
         internal static void UpdateChatColor(SQLiteConnection connection, string id, string chatColor, string nowUtc)
         {
             if (chatColor == null) return;
@@ -103,7 +112,8 @@ WHERE twitch_user_id = $id;",
                 DisplayName = reader.GetString(2),
                 FreeBalance = reader.GetInt64(3),
                 PaidBalance = reader.GetInt64(4),
-                ChatColor = reader.IsDBNull(5) ? null : reader.GetString(5)
+                ChatColor = reader.IsDBNull(5) ? null : reader.GetString(5),
+                Note = reader.GetString(6)
             };
         }
     }
