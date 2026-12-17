@@ -51,6 +51,7 @@
       case "no_balance": return "No tips available.";
       case "user_not_found": return "Tip balance not found.";
       case "paused": return "Tips are paused.";
+      case "blocked": return "You cannot use tips on this channel.";
       case "bot_unavailable": return "Bot unavailable. Try again.";
       default: return "Tip failed. Try again.";
     }

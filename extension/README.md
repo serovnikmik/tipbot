@@ -2,6 +2,10 @@
 
 Human-readable vanilla HTML/CSS/JS; no framework, bundler, chat command, Bits, payment, or DonationAlerts code. The three approved 112×50 assets were copied unchanged from `design/twitch-tip-button/v2` into `assets/`.
 
+## Review Walkthrough
+
+Перед подготовкой любой новой версии обязательно использовать внутренний стандарт **`WALKTHROUGH_GUIDE_RU.md`**: пошаговые тесты, live availability, privacy/commerce disclosures и multi-version EBS compatibility.
+
 ## Configure before upload
 
 1. In `js/ebs-config.js`, replace `https://ebs.example.com` with the public HTTPS EBS origin. This value is public configuration, not a secret. Never put the Extension secret or TipBot channel tokens in any frontend file.

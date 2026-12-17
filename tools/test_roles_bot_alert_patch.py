@@ -21,10 +21,31 @@ def old_source() -> str:
     return base64.b64encode(b"old disposable roles/bot/alert fixture source").decode("ascii")
 
 
+def pin_legacy_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "release_repo" / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "release_repo" / "streamerbot" / "tipbot.sb.sha256"
+
+
+def refuse_current_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "streamerbot" / "tipbot.sb.sha256"
+    try:
+        patcher.load_new_actions()
+    except SystemExit as exc:
+        assert "legacy v2.0.7 tipbot.sb must contain exactly 9 deterministic actions and 5 commands" in str(exc)
+    else:
+        raise AssertionError("historical roles/bot/alert patch did not refuse the current v2.0.8 import")
+    finally:
+        pin_legacy_import()
+
+
 def main() -> None:
+    pin_legacy_import()
+    refuse_current_import()
     tipbot = patcher.central_patch.decode_sb(patcher.central_patch.IMPORT.read_bytes())
     patched_da = patcher.da_patch.decode_sb(patcher.da_patch.IMPORT.read_bytes())
     imported_da = patcher.da_patch.imported_action(patched_da)
+    assert len(tipbot["data"]["actions"]) == 9 and len(tipbot["data"]["commands"]) == 5
     actions = copy.deepcopy(tipbot["data"]["actions"])
     actions.append(copy.deepcopy(imported_da))
     actions.append({
@@ -132,7 +153,7 @@ def main() -> None:
         assert commands_path.read_bytes() == commands_bytes
         assert len(list(root.glob("actions.json.pre-tipbot-roles-bot-alert-*.bak"))) == 2
 
-    print("Disposable combined roles/bot/alert live-patch fixture: PASS")
+    print("Disposable pinned-v2.0.7 roles/bot/alert fixture: PASS; current v2.0.8 import refused")
     print("Closed/locked host refused before writes; two checks per successful run: OK")
     print("TipBot central + eight wrappers + DA central byteCode only; commands.json byte-identical: OK")
     print("All IDs, native permissions, triggers, timers, queues and unrelated fields preserved")

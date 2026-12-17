@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TipButton 0.0.2 Privacy Notice</title>
+  <style>
+    body { max-width: 760px; margin: 40px auto; padding: 0 20px; background: #18191c; color: #efeff1; font: 16px/1.55 system-ui,sans-serif; }
+    h1 { font-size: 28px; } h2 { margin-top: 28px; font-size: 19px; }
+    li { margin: 8px 0; } a { color: #a98bff; }
+  </style>
+</head>
+<body>
+  <h1>TipButton Privacy Notice</h1>
+  <p>Version 0.0.2. Last updated: December 2026</p>
+
+  <h2>What TipButton does</h2>
+  <p>TipButton lets a viewer use the broadcaster's TipBot mechanic from a Twitch Video Overlay. A button press performs the same operation as the broadcaster's <code>!tip</code> chat command. Version 0.0.2 also receives the broadcaster's normalized button position and size so the overlay matches the broadcaster's OBS layout.</p>
+
+  <h2>Data processed</h2>
+  <ul>
+    <li>The broadcaster's numeric Twitch channel ID and the viewer's numeric Twitch user ID, provided after the viewer explicitly shares their identity with the Extension.</li>
+    <li>A random request ID, operation outcome, timestamps and technical connection status.</li>
+    <li>The channel's normalized button rectangle and layout revision. Layout data contains geometry only, not viewer identity or payment information.</li>
+    <li>Public Twitch profile data such as display name, login, chat color and avatar URL, when required to display an alert.</li>
+  </ul>
+
+  <h2>Data storage</h2>
+  <p>Balances, donation history and overlay queues are stored locally in the broadcaster's TipBot SQLite database. The EBS temporarily holds the current channel connection, current layout and recent operation results in memory. Technical logs may retain request IDs, channel IDs, outcomes and timestamps for diagnostics and abuse prevention. These logs do not include Twitch access tokens, Extension secrets, channel tokens or passwords.</p>
+
+  <h2>Data not collected</h2>
+  <p>TipButton does not collect payment card details, passwords, private messages, email addresses, precise location, advertising identifiers or Twitch subscription status. It does not sell or share personal data with advertisers.</p>
+
+  <h2>Third parties</h2>
+  <p>Twitch provides identity, Extension and broadcast-message services. DonationAlerts is not contacted by the Extension itself. OBS renders alerts locally on the broadcaster's computer. Public infrastructure is hosted on a virtual private server administered by the Extension developer.</p>
+
+  <h2>Retention and control</h2>
+  <p>Memory-only pending operations expire automatically. Diagnostic records are retained only as long as reasonably necessary for security and troubleshooting. A broadcaster may disconnect their TipBot from the EBS at any time. A viewer may revoke identity sharing in Twitch settings, after which button presses are rejected until identity is shared again.</p>
+
+  <h2>Contact</h2>
+  <p>For privacy questions or data-deletion requests, open an issue at <a href="https://github.com/serovnikmik/tipbot/issues">github.com/serovnikmik/tipbot/issues</a>. Do not include passwords, OAuth tokens or other secrets in your request.</p>
+</body>
+</html>

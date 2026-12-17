@@ -27,8 +27,8 @@ def require(needle: str, label: str) -> None:
 
 
 for method in (
-    "ProcessChatMessage", "TipCommand", "BalanceCommand", "AdminGrantCommand", "ProcessDonation",
-    "RetryOutbox", "Startup", "OnlineBackup",
+    "ProcessChatMessage", "TipCommand", "BalanceCommand", "AdminGrantCommand",
+    "BlockTipsCommand", "UnblockTipsCommand", "ProcessDonation", "RetryOutbox", "Startup", "OnlineBackup",
 ):
     require("public bool " + method + "()", "public parameterless bool " + method)
 
@@ -67,6 +67,7 @@ for needle, label in [
     ('InvokeEngine(engine, "ConsumeTip"', "core tip operation"),
     ('InvokeEngine(engine, "GetBalances"', "core balance operation"),
     ('InvokeEngine(GetEngine(), "AdminGrant", request)', "reflection-only core admin grant operation"),
+    ('InvokeEngine(GetEngine(), "SetUserTipBlocked", request)', "reflection-only per-user tip-block operation"),
     ("HasAdminPermission(userId)", "fail-closed multi-representation admin authorization"),
     ('IsTrueArg("isBroadcaster")', "documented broadcaster Boolean/string gate"),
     ('IsTrueArg("isModerator")', "documented moderator Boolean/string gate"),
@@ -102,7 +103,7 @@ for needle, label in [
 send_chat = SOURCE.split("private void SendChat(string message)", 1)[1].split(
     "private bool LogFailure", 1)[0]
 if (send_chat.count('CPH.SetArgument("tipBotResponse", message);') != 1
-        or SOURCE.count('CPH.SetArgument("tipBotResponse", "");') != 3
+        or SOURCE.count('CPH.SetArgument("tipBotResponse", "");') != 4
         or send_chat.count("CPH.TwitchGetBot()") != 1
         or send_chat.count("CPH.TwitchGetBroadcaster()") != 1
         or send_chat.count("CPH.LogInfo(") != 6
@@ -134,12 +135,21 @@ for needle in (
         raise SystemExit("Chat/extension shared tip contract missing: " + needle)
 for needle in (
     '"TipBot.ExtensionTipResult"', '"tip_result"', '"no_balance"', '"user_not_found"',
+    'case "Blocked": wireOutcome = "blocked"; break;',
     'Get(result, "SpentBalance").ToString().ToLowerInvariant()',
 ):
     if needle not in shared_tip:
         raise SystemExit("Explicit extension result DTO mapping missing: " + needle)
 if SOURCE.count("ProcessTip(") < 3:
     raise SystemExit("Both native and extension handlers must call the shared tip path")
+blocked_response = SOURCE.split("private static string TipResponseMessage", 1)[1].split(
+    "private static string TipFailureMessage", 1)[0]
+blocked_return = SOURCE.split(
+    'if (outcome == "Paused" || outcome == "NoBalance" || outcome == "Blocked") return true;', 1
+)[1].split("// ConsumeTip has committed", 1)[0]
+if ('if (outcome == "Blocked") return "ты типать не можешь";' not in blocked_response
+        or "DispatchPending" in blocked_return):
+    raise SystemExit("Blocked chat/Extension tips must return the exact refusal before any outbox dispatch")
 
 adapter_dispose = SOURCE.split("public void Dispose()", 1)[1].split("public bool Execute()", 1)[0]
 if (adapter_dispose.find("ShutdownExtensionBridge()") < 0
@@ -175,6 +185,22 @@ if ('"enabled": false' not in example or "example.invalid" not in example
         or "**/extension.local.json" not in gitignore
         or (ROOT / "config" / "extension.local.json").exists()):
     raise SystemExit("Extension local credentials must be disabled, placeholder-only, excluded, and absent from public config")
+
+ebs_hub = (ROOT / "ebs" / "hub.py").read_text(encoding="utf-8-sig")
+extension_frontend = (ROOT / "extension" / "js" / "overlay.js").read_text(encoding="utf-8-sig")
+allowed_outcomes = None
+for node in ast.walk(ast.parse(ebs_hub)):
+    if (isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "ALLOWED_OUTCOMES" for target in node.targets)
+            and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+            and node.value.func.id == "frozenset" and len(node.value.args) == 1):
+        allowed_outcomes = ast.literal_eval(node.value.args[0])
+        break
+expected_outcomes = {"success", "user_not_found", "no_balance", "paused", "blocked", "error"}
+if (allowed_outcomes != expected_outcomes
+        or "outcome not in ALLOWED_OUTCOMES" not in ebs_hub
+        or 'case "blocked": return "You cannot use tips on this channel.";' not in extension_frontend):
+    raise SystemExit("EBS must allowlist blocked and the Extension frontend must render its explicit blocked text")
 
 dispatch_one = SOURCE.split("private void DispatchOne", 1)[1].split(
     "private object GetOverlayService", 1)[0]
@@ -364,6 +390,8 @@ wrappers = {
     "TipCommandAction.cs": "TipCommand",
     "BalanceCommandAction.cs": "BalanceCommand",
     "AdminGrantAction.cs": "AdminGrantCommand",
+    "BlockTipsAction.cs": "BlockTipsCommand",
+    "UnblockTipsAction.cs": "UnblockTipsCommand",
     "DonationAction.cs": "ProcessDonation",
     "OutboxRetryAction.cs": "RetryOutbox",
     "StartupAction.cs": "Startup",
@@ -414,6 +442,9 @@ for project_name in ("AdapterSyntaxValidation.csproj", "WrapperSyntaxValidation.
             or "Microsoft.CSharp" in project):
         raise SystemExit("Host adapter compilation must not reference TipBot/SQLite/Microsoft.CSharp: " + project_name)
 
+# Historical one-off patchers stay pinned to their original disposable fixtures.
+# The current 11-action/10-wrapper/7-command/5-response contract is enforced on
+# the configured updater and tipbot.sb below, without rewriting legacy fixtures.
 patch_script = (ROOT / "tools" / "patch_live_central_reflection.py").read_text(encoding="utf-8-sig")
 for needle in (
     r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
@@ -452,11 +483,11 @@ print("DA Any plus additional exact/range routing, retry/dead-letter cap, startu
 print("Stable external ID format: exactly 32 characters: OK")
 print("No adapter worker threads/timers/tasks; exactly one TipBot.dll extension worker; no second process: OK")
 print("Extension wss auth/64KiB fragmented transport, serialized sends, reconnect/dispose and token-safe logs: OK")
-print("Reflection-only trusted extension identity, shared tip path/DTOs, local disabled config and direct error chat: OK")
+print("Reflection-only trusted extension identity, shared blocked/chat/DTO path, EBS allowlist/frontend text and safe local config: OK")
 print("Generic chat action has no command execution: OK")
 print("Central has zero TipBot/SQLite compile types/references; negative isolation checks: OK")
 print("Central explicitly loads native SQLite, managed SQLite, then TipBot; reflection unwraps exceptions: OK")
-print("All eight wrappers are minimal one-dispatch actions without LoadFrom/reflection: OK")
+print("All ten wrappers are minimal one-dispatch actions without LoadFrom/reflection: OK")
 combined_patch_script = (ROOT / "tools" / "patch_live_commands_and_chat.py").read_text(encoding="utf-8-sig")
 for needle in (
     r'Path(r"C:\TipStreamers.bot\app\data\actions.json")',
@@ -586,9 +617,13 @@ for needle in ("TemporaryDirectory", "patcher.ACTIONS = actions_path", "len(acti
                "wrong current deterministic ID was not refused"):
     if needle not in central_fixture:
         raise SystemExit("Clean 13-action central patch disposable-fixture coverage missing: " + needle)
-print("Current central patch supports a clean 13-action/13-trigger production profile after diagnostics removal, current import hash, eight wrappers and preserved native responses/admin/config: OK")
+print("Legacy central patch retains its historical 13-action fixture, nine deterministic actions and eight wrappers: OK")
 
 import_document = decode_sb((ROOT / "streamerbot" / "tipbot.sb").read_bytes())
+if (len(import_document["data"]["actions"]) != 11
+        or len(import_document["data"]["commands"]) != 7
+        or len(wrappers) != 10):
+    raise SystemExit("Current import must contain eleven actions, ten wrappers and seven commands")
 native_response_count = 0
 for action in import_document["data"]["actions"]:
     native = [s for s in action["subActions"] if s.get("type") == 10]
@@ -604,8 +639,8 @@ for action in import_document["data"]["actions"]:
         native_response_count += 1
     elif native:
         raise SystemExit("Non-response TipBot action has a native response: " + action["name"])
-if native_response_count != 3:
-    raise SystemExit("Exactly three deterministic native TipBot responses are required")
+if native_response_count != 5 or len(RESPONSE_ACTIONS) != 5:
+    raise SystemExit("Exactly five deterministic native TipBot responses are required")
 
 native_patch = (ROOT / "tools" / "patch_live_native_chat.py").read_text(encoding="utf-8-sig")
 for needle in (
@@ -630,8 +665,8 @@ for needle in (
 ):
     if needle not in native_fixture:
         raise SystemExit("Native-chat disposable fixture coverage missing: " + needle)
-print("Deterministic .sb has exactly three guarded native bot/no-fallback type-10 responses: OK")
-print("Closed-host native-chat patch and 13-action disposable fixture preservation contracts: OK")
+print("Deterministic .sb has exactly five guarded native bot/no-fallback type-10 responses: OK")
+print("Closed-host legacy native-chat patch retains its historical 13-action/3-response disposable fixture: OK")
 print("OAuth one-in-flight/120000 ms one-shot/disposal/stale-identity and token-flow retention contracts: OK")
 print("Closed-host DonationAlerts-only byteCode patch and source/release hash safety contracts: OK")
 print("DonationAlerts optional custom-alert API remains intact; production tips use only the local overlay: OK")
@@ -644,31 +679,114 @@ admin_core = (ROOT / "src" / "TipBot" / "AdminPanelOperations.cs").read_text(enc
 admin_html = (ROOT / "admin" / "index.html").read_text(encoding="utf-8-sig")
 schema = (ROOT / "src" / "TipBot" / "Internal" / "SchemaMigrations.cs").read_text(encoding="utf-8-sig")
 tip_core = (ROOT / "src" / "TipBot" / "TipOperations.cs").read_text(encoding="utf-8-sig")
+tip_block_core = (ROOT / "src" / "TipBot" / "UserTipBlockOperations.cs").read_text(encoding="utf-8-sig")
+settings_core = (ROOT / "src" / "TipBot" / "AdminSettingsOperations.cs").read_text(encoding="utf-8-sig")
+user_store_core = (ROOT / "src" / "TipBot" / "Internal" / "UserStore.cs").read_text(encoding="utf-8-sig")
+engine_core = (ROOT / "src" / "TipBot" / "TipBotEngine.cs").read_text(encoding="utf-8-sig")
+balance_core = (ROOT / "src" / "TipBot" / "BalanceOperations.cs").read_text(encoding="utf-8-sig")
+results_core = (ROOT / "src" / "TipBot" / "Results.cs").read_text(encoding="utf-8-sig")
+sqlite_core = (ROOT / "src" / "TipBot" / "Internal" / "SqliteDatabase.cs").read_text(encoding="utf-8-sig")
 for needle in (
-    "CurrentVersion = 5", "CREATE TABLE IF NOT EXISTS app_state", "INSERT OR IGNORE INTO app_state",
+    "CurrentVersion = 8", "CREATE TABLE IF NOT EXISTS app_state", "INSERT OR IGNORE INTO app_state",
     "CREATE TABLE IF NOT EXISTS donations", "free_granted BETWEEN 0 AND 3",
-    "tips_paused", "ApplyVersion3", "ApplyVersion5", "admin_note TEXT NOT NULL DEFAULT ''",
+    "tips_paused", "ApplyVersion3", "ApplyVersion5", "ApplyVersion6", "ApplyVersion7", "ApplyVersion8",
+    "CREATE INDEX IF NOT EXISTS ix_ledger_user_event_id ON ledger(twitch_user_id, event_type, ledger_id);",
+    "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (8, $now);",
+    "admin_note TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE users ADD COLUMN tip_blocked INTEGER NOT NULL DEFAULT 0 CHECK (tip_blocked IN (0, 1));",
+    "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (6, $now);",
 ):
     if needle not in schema:
         raise SystemExit("Missing additive admin pause schema contract: " + needle)
+
+# Schema7 rebuilds only daily_grants so initial grants may use the full Int32
+# range. The historical v4 0..3 definition above remains pinned unchanged.
+schema_v7 = schema.split("private static void ApplyVersion7", 1)[1].split(
+    "private static void ApplyVersion6", 1)[0]
+for needle in (
+    "CREATE TABLE daily_grants_v7",
+    "twitch_user_id TEXT NOT NULL REFERENCES users(twitch_user_id) ON DELETE CASCADE",
+    "free_granted INTEGER NOT NULL CHECK (free_granted BETWEEN 0 AND 2147483647)",
+    "PRIMARY KEY (twitch_user_id, local_date)",
+    "SELECT twitch_user_id, local_date, grant_type, free_granted, created_utc FROM daily_grants;",
+    "DROP TABLE daily_grants;", "ALTER TABLE daily_grants_v7 RENAME TO daily_grants;",
+    "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (7, $now);",
+):
+    if needle not in schema_v7:
+        raise SystemExit("Missing schema7 Int32 daily_grants migration contract: " + needle)
+if "if (version < 7) ApplyVersion7(connection, nowUtc);" not in schema:
+    raise SystemExit("Schema7 migration must be called for older databases")
+schema_v7_order = [schema_v7.find(needle) for needle in (
+    "CREATE TABLE daily_grants_v7", "INSERT INTO daily_grants_v7",
+    "DROP TABLE daily_grants;", "ALTER TABLE daily_grants_v7 RENAME TO daily_grants;",
+)]
+if -1 in schema_v7_order or schema_v7_order != sorted(schema_v7_order):
+    raise SystemExit("Schema7 must copy daily grants before atomically replacing only that table")
+if "if (version < 8) ApplyVersion8(connection, nowUtc);" not in schema:
+    raise SystemExit("Schema8 composite ledger index migration must be called for older databases")
+for needle in (
+    "SELECT MAX(ledger.ledger_id) FROM ledger", "ledger.twitch_user_id = users.twitch_user_id",
+    "ledger.event_type = 'tip'", "last_tip_ledger_id IS NULL", "last_tip_ledger_id DESC",
+    "users.normalized_display_name", "users.normalized_login", "users.twitch_user_id",
+):
+    if needle not in user_store_core:
+        raise SystemExit("Missing indexed latest-successful-tip user ordering contract: " + needle)
+for needle in ("UserStore.FindAll(connection)",):
+    if needle not in admin_core or needle not in settings_core:
+        raise SystemExit("Snapshot and settings responses must share the canonical ordered user reader")
 for needle in (
     "GetAdminPanelSnapshot", "GetTipsPaused", "SetTipsPaused", "AdjustPaidBalance",
     "SetAdminUserNote", "AdminPanelNoteEvent", "MaxAdminUserNoteLength = 1000",
     "AdminPanelAdjustEvent", "_database.Write", "event_type = 'donation' AND paid_delta > 0",
     "ORDER BY ledger.ledger_id DESC", "AdminPaidAdjustmentOutcome.NoBalance",
+    "TipBlocked = user.TipBlocked",
 ):
     if needle not in admin_core:
         raise SystemExit("Missing transactional admin panel core contract: " + needle)
-if "outbox" in admin_core.lower():
+admin_mutation_core = admin_core.split("public void SetTipsPaused", 1)[1]
+if "outbox" in admin_mutation_core.lower():
     raise SystemExit("Admin paid/pause operations must not create outbox alerts")
+for needle in (
+    "public UserTipBlockResult SetUserTipBlocked(UserTipBlockRequest request)",
+    "public bool TipBlocked { get; set; }", "Exactly one of TwitchUserId or TargetName is required.",
+    "_database.Write", "SqliteDatabase.UserTipBlockEvent", "EventStore.TryGet", "EventStore.Save",
+    "UserStore.UpdateTipBlocked", "duplicate.IsDuplicate = true", "TipBlocked = user.TipBlocked",
+):
+    if needle not in tip_block_core:
+        raise SystemExit("Missing transactional/idempotent SetUserTipBlocked contract: " + needle)
+for forbidden in ("outbox", "AddLedger", "UpdateBalances", "EnsureUser", "INSERT INTO donations"):
+    if forbidden in tip_block_core:
+        raise SystemExit("SetUserTipBlocked must not create users, spend balances, or produce ledger/outbox/donation effects")
 if "TipOutcome.Paused" not in tip_core or "GetTipsPaused(connection)" not in tip_core:
     raise SystemExit("ConsumeTip must check pause inside the core transaction")
+pause_index = tip_core.find("if (GetTipsPaused(connection))")
+blocked_index = tip_core.find("if (user.TipBlocked)")
+spend_index = tip_core.find("UserStore.UpdateBalances")
+if not 0 <= pause_index < blocked_index < spend_index:
+    raise SystemExit("ConsumeTip must check global pause before personal blocked state and before spending")
+paused_core = tip_core[pause_index:blocked_index]
+blocked_core = tip_core[blocked_index:tip_core.find("UserStore.UpdateChatColor", blocked_index)]
+for needle in (
+    "Outcome = TipOutcome.Blocked", "SpentBalance = BalanceKind.None",
+    "FreeBalance = user.FreeBalance", "PaidBalance = user.PaidBalance",
+    "EventStore.Save", "return blocked;",
+):
+    if needle not in blocked_core:
+        raise SystemExit("Blocked ConsumeTip result must preserve balances and persist its replay outcome: " + needle)
+for branch in (paused_core, blocked_core):
+    if any(forbidden in branch for forbidden in (
+            "UpdateBalances", "AddLedger", "INSERT INTO outbox", "UpdateChatColor", "ChatColorPalette.Next")):
+        raise SystemExit("Paused/blocked ConsumeTip branches must not spend, mutate color, or create ledger/outbox rows")
 paused_branch = SOURCE.split('if (outcome == "Paused")', 1)[1].split('if (outcome == "NoBalance")', 1)[0]
 if "приём типов приостановлен." not in paused_branch or "DispatchPending" in paused_branch:
     raise SystemExit("Paused adapter branch must respond without dispatch or spending")
 for needle in (
     "/admin/api/snapshot", "/admin/api/pause", "/admin/api/paid", "/admin/api/avatar",
     "/admin/api/user/note", "TryReadAdminNote", "MaxAdminNoteBodyBytes = 4000",
+    "/admin/api/user/tip-block", "ProcessAdminUserTipBlock", "AdminUserTipBlockResponse",
+    "_engine.SetUserTipBlocked(new UserTipBlockRequest", "Guid.TryParseExact(requestId, \"D\", out parsedRequestId)",
+    "blockedValue == \"1\"", "TipBlocked = result.TipBlocked",
+    '[DataMember(Name = "tipBlocked", Order = 8)]', "public bool TipBlocked { get; set; }",
     "new UTF8Encoding(false, true)", "X-TipBot-Local", "Sec-Fetch-Site", "same-origin",
     "AdminAvatarUrl", "_avatarSync",
 ):
@@ -679,9 +797,23 @@ for needle in (
     "/admin/api/snapshot", "/admin/api/paid", "/admin/api/avatar", "/admin/api/user/note",
     "openNoteModal", "saveNote", "cancelNoteEdit", "noteOverrides", "snapshotStartedAtSave",
     "noteEdit", "noteSave", "noteCancel", "textContent",
+    ".tip-block { position: absolute; top: -5px; left: -6px;",
+    ".tip-block[aria-pressed=\"true\"]", ".user.tip-blocked .avatar", "filter: grayscale(1)",
+    ".user.tip-blocked .nick", ".tip-blocked-badge", "row.classList.toggle('tip-blocked', user.tipBlocked)",
+    "tipBlock.setAttribute('aria-pressed', String(user.tipBlocked))", "tipBlock.dataset.userId = id",
+    "'Типы заблокированы'", "const tipBlockOverrides = new Map();", "tipBlockOverride.snapshotStartedAtSave",
+    "tipBlockOverrides.set(userId, { tipBlocked: canonicalBlocked, snapshotStartedAtSave: currentStartedSequence });",
+    "post('/admin/api/user/tip-block', parameters)", "const restoreFocus", "freshButton.focus()",
 ):
     if needle not in admin_html:
         raise SystemExit("Missing production admin UI contract: " + needle)
+tip_block_route = OVERLAY_CORE.split(
+    'if (string.Equals(path, "/admin/api/user/tip-block", StringComparison.Ordinal))', 1
+)[1].split('if (string.Equals(path, "/admin/api/update/status"', 1)[0]
+if ('RequireMethod(context, "POST")' not in tip_block_route
+        or "RequireAdminPost(context)" not in tip_block_route
+        or "ProcessAdminUserTipBlock(context);" not in tip_block_route):
+    raise SystemExit("Tip-block admin endpoint must retain the protected local POST route")
 for forbidden in ("innerHTML", "eval("):
     if forbidden in admin_html:
         raise SystemExit("Admin HTML must avoid HTML interpolation/eval: " + forbidden)
@@ -731,31 +863,762 @@ for needle in (
         raise SystemExit("Missing future-only donation pricing/API contract: " + needle)
 for needle in (
     "data-page=\"settings\"", "donationRevenueRub", "paidTipsPerUnit", "donationUnitRub",
-    "/admin/api/donation-rate", "minmax(0,", "renderDonations",
+    "minmax(0,", "renderDonations",
 ):
     if needle not in admin_html:
         raise SystemExit("Missing fifth pricing tab/revenue/compact UI contract: " + needle)
-print("Admin v5 notes/pause, 3+3 initialization, paid/note idempotency, donation journal/test stats, runtime pricing, RUB revenue, lazy session avatars and compact five-tab UI contracts: OK")
+
+# Approved 2.0.11 runtime economy: missing app_state values retain compatible
+# defaults, while every ensure/daily/balance/grant path reads current settings.
+for needle in (
+    'private const string DailyCapKey = "daily_cap";',
+    'private const string InitialFreeKey = "initial_free";',
+    'private const string InitialPaidKey = "initial_paid";',
+    'private const string DailyGrantKey = "daily_grant";',
+    "private AdminSettingsInfo GetAdminSettings(SQLiteConnection connection)",
+    "StrictAppStateValue(connection, DailyCapKey, _settings.FreeBalanceCap, 1)",
+    "DonationPricingValue(connection, PaidTipsPerUnitKey, _settings.PaidTipsPerUnit)",
+    "DonationPricingValue(connection, DonationUnitRubKey, _settings.DonationUnitRub)",
+    "InitialFree = StrictAppStateValue(connection, InitialFreeKey, Math.Min(3, dailyCap), 0)",
+    "InitialPaid = StrictAppStateValue(connection, InitialPaidKey, 3, 0)",
+    "DailyGrant = StrictAppStateValue(connection, DailyGrantKey, 1, 0)",
+    "if (stored == null) return fallback;", "NumberStyles.None,",
+    "CultureInfo.InvariantCulture, out value) || value < minimum",
+    "if (result.InitialFree > result.DailyCap)",
+):
+    if needle not in settings_core:
+        raise SystemExit("Missing strict runtime daily_cap/initial/daily_grant fallback contract: " + needle)
+settings_request = settings_core.split("public sealed class AdminSettingsRequest", 1)[1].split(
+    "public sealed class AdminSettingsInfo", 1)[0]
+settings_info = settings_core.split("public sealed class AdminSettingsInfo", 1)[1].split(
+    "public sealed class AdminSettingsResult", 1)[0]
+settings_result = settings_core.split("public sealed class AdminSettingsResult", 1)[1].split(
+    "public sealed partial class TipBotEngine", 1)[0]
+if "public int? DailyGrant { get; set; }" not in settings_request:
+    raise SystemExit("AdminSettingsRequest.DailyGrant must be nullable for legacy requests")
+for section, name in ((settings_info, "AdminSettingsInfo"), (settings_result, "AdminSettingsResult")):
+    if "public int DailyGrant { get; set; }" not in section:
+        raise SystemExit(name + " must expose the effective DailyGrant")
+if ("[DataMember(Order = 9)] public int DailyGrant { get; set; }" not in settings_result
+        or "DailyGrant = settings.DailyGrant" not in settings_core):
+    raise SystemExit("AdminSettingsResult must expose and populate its trailing Order=9 DailyGrant field")
+ensure_core = engine_core.split("private ChatResult EnsureCore", 1)[1].split(
+    "private static ChatResult ChatResult", 1)[0]
+new_user_core = ensure_core.split("if (user == null)", 1)[1].split(
+    "UserStore.UpdateIdentity", 1)[0]
+for needle in (
+    "settings.InitialFree, settings.InitialPaid, nowUtc, chatColor",
+    'InsertDailyGrant(connection, id, localDate, "initial", settings.InitialFree, nowUtc)',
+    "settings.InitialFree, settings.InitialPaid, \"initial\", nowUtc",
+    "settings.InitialFree, settings.InitialFree, settings.InitialPaid",
+):
+    if needle not in new_user_core:
+        raise SystemExit("EnsureCore must use configured initial values exactly once: " + needle)
+if "AdminSettingsInfo settings = GetAdminSettings(connection);" not in ensure_core:
+    raise SystemExit("EnsureCore must read all runtime settings inside its transaction")
+daily_core = ensure_core.split("if (!isLive)", 1)[1]
+for needle in (
+    "int granted = user.FreeBalance >= settings.DailyCap",
+    ": (int)Math.Min(settings.DailyGrant, settings.DailyCap - user.FreeBalance);",
+    'InsertDailyGrant(connection, id, localDate, "daily", granted, nowUtc)',
+    "if (granted > 0)", "user.FreeBalance += granted;",
+    'EventStore.AddLedger(connection, id, eventType + "-daily", eventKey, granted, 0, "daily", nowUtc)',
+    "granted > 0 ? ChatOutcome.DailyGranted : ChatOutcome.DailyCapReached",
+):
+    if needle not in daily_core:
+        raise SystemExit("EnsureCore must clamp the configured grant and record its actual amount: " + needle)
+daily_before_positive = daily_core.split("if (granted > 0)", 1)[0]
+daily_positive = daily_core.split("if (granted > 0)", 1)[1].split("return ChatResult", 1)[0]
+if ('InsertDailyGrant(connection, id, localDate, "daily", granted, nowUtc)' not in daily_before_positive
+        or 'eventType + "-daily"' in daily_before_positive
+        or "user.FreeBalance += granted;" not in daily_positive
+        or 'EventStore.AddLedger(connection, id, eventType + "-daily", eventKey, granted, 0, "daily", nowUtc);'
+        not in daily_positive):
+    raise SystemExit("EnsureCore must always write the zero/daily_grants marker but write balances/ledger only for positive grants")
+if (daily_core.count('InsertDailyGrant(connection, id, localDate, "daily", granted, nowUtc)') != 1
+        or daily_core.count('eventType + "-daily"') != 1):
+    raise SystemExit("EnsureCore must have exactly one actual daily marker and one positive-only daily ledger path")
+if "_settings.FreeBalanceCap" in ensure_core or "user.FreeBalance++;" in ensure_core:
+    raise SystemExit("EnsureCore must not bypass runtime settings or hardcode a +1 grant")
+
+# One BEGIN IMMEDIATE transaction dedupes the request before conversion, preflights
+# every paid overflow before writes, and records one signed ledger row per user.
+set_admin_settings = settings_core.split("public AdminSettingsResult SetAdminSettings", 1)[1].split(
+    "private static void ValidateAdminSettings", 1)[0]
+for needle in (
+    "return _database.Write(connection =>", "AdminSettingsInfo current = GetAdminSettings(connection);",
+    "int dailyGrant = request.DailyGrant ?? current.DailyGrant;",
+    "EventStore.TryGet(connection, SqliteDatabase.AdminPanelSettingsEvent, requestId, out stored)",
+    "return AdminSettingsResult(connection, current, true);",
+    "if (request.DailyCap < current.DailyCap)",
+    "UserStore.FindWithFreeBalanceAbove(connection, request.DailyCap)",
+    "long excess = user.FreeBalance - request.DailyCap;",
+    "if (user.PaidBalance > long.MaxValue - excess)",
+    'throw new OverflowException("Paid balance overflow during daily cap conversion.")',
+    "SetAppStateValue(connection, PaidTipsPerUnitKey, request.PaidTipsPerUnit, nowUtc);",
+    "SetAppStateValue(connection, DonationUnitRubKey, request.DonationUnitRub, nowUtc);",
+    "SetAppStateValue(connection, DailyCapKey, request.DailyCap, nowUtc);",
+    "SetAppStateValue(connection, InitialFreeKey, request.InitialFree, nowUtc);",
+    "SetAppStateValue(connection, InitialPaidKey, request.InitialPaid, nowUtc);",
+    "SetAppStateValue(connection, DailyGrantKey, dailyGrant, nowUtc);",
+    "DailyGrant = dailyGrant",
+    "user.FreeBalance = request.DailyCap;", "user.PaidBalance += excess;",
+    "UserStore.UpdateBalances(connection, user.TwitchUserId, user.FreeBalance, user.PaidBalance, nowUtc);",
+    'requestId + ":" + user.TwitchUserId, -excess, excess, "daily-cap-decrease", nowUtc',
+    "EventStore.Save(connection, SqliteDatabase.AdminPanelSettingsEvent, requestId, result, nowUtc);",
+):
+    if needle not in set_admin_settings:
+        raise SystemExit("Missing atomic SetAdminSettings conversion/dedupe contract: " + needle)
+settings_order = [set_admin_settings.find(needle) for needle in (
+    "EventStore.TryGet(connection, SqliteDatabase.AdminPanelSettingsEvent",
+    "UserStore.FindWithFreeBalanceAbove(connection, request.DailyCap)",
+    "if (user.PaidBalance > long.MaxValue - excess)",
+    "SetAppStateValue(connection, PaidTipsPerUnitKey",
+    "UserStore.UpdateBalances(connection, user.TwitchUserId",
+    "EventStore.AddLedger(connection, user.TwitchUserId",
+    "EventStore.Save(connection, SqliteDatabase.AdminPanelSettingsEvent",
+)]
+if -1 in settings_order or settings_order != sorted(settings_order):
+    raise SystemExit("SetAdminSettings must dedupe/preflight before writes and save its event after conversion")
+if set_admin_settings.count("_database.Write") != 1 or "outbox" in settings_core.lower():
+    raise SystemExit("SetAdminSettings must use one transaction and never create outbox rows")
+for needle in (
+    'internal const string AdminPanelSettingsEvent = "admin-panel-settings";',
+    'Execute(connection, "BEGIN IMMEDIATE;")', "T result = action(connection);",
+    'Execute(connection, "COMMIT;")', 'if (!committed) Execute(connection, "ROLLBACK;")',
+):
+    if needle not in sqlite_core:
+        raise SystemExit("Settings overflow/failure rollback requires the existing write transaction: " + needle)
+for needle in (
+    "if (request.DailyCap <= 0)", "if (request.InitialFree < 0)",
+    "if (request.InitialPaid < 0)", "if (request.DailyGrant < 0)",
+    "if (request.InitialFree > request.DailyCap)",
+):
+    if needle not in settings_core:
+        raise SystemExit("Admin settings validation must remain fail-closed: " + needle)
+
+# The new protected endpoint returns canonical settings plus converted users;
+# the legacy pricing endpoint remains independent and cannot reset the economy.
+settings_route = OVERLAY_CORE.split(
+    'if (string.Equals(path, "/admin/api/settings", StringComparison.Ordinal))', 1
+)[1].split('if (string.Equals(path, "/admin/api/donation-rate"', 1)[0]
+legacy_rate_route = OVERLAY_CORE.split(
+    'if (string.Equals(path, "/admin/api/donation-rate", StringComparison.Ordinal))', 1
+)[1].split('if (string.Equals(path, "/admin/api/donation/test"', 1)[0]
+for route, name in ((settings_route, "settings"), (legacy_rate_route, "legacy donation-rate")):
+    for needle in ('RequireMethod(context, "POST")', "RequireAdminPost(context)"):
+        if needle not in route:
+            raise SystemExit("Protected POST route missing for " + name + ": " + needle)
+if "ProcessAdminSettings(context);" not in settings_route or "ProcessAdminDonationRate(context);" not in legacy_rate_route:
+    raise SystemExit("Settings and legacy donation-rate routes must retain their distinct handlers")
+process_settings = OVERLAY_CORE.split("private void ProcessAdminSettings", 1)[1].split(
+    "private static bool TryStrictSetting", 1)[0]
+for needle in (
+    'Guid.TryParseExact(context.Request.QueryString["requestId"], "D", out requestId)',
+    'TryStrictSetting(context.Request.QueryString["paidTipsPerUnit"], 1, out paidTipsPerUnit)',
+    'TryStrictSetting(context.Request.QueryString["donationUnitRub"], 1, out donationUnitRub)',
+    'TryStrictSetting(context.Request.QueryString["dailyCap"], 1, out dailyCap)',
+    'TryStrictSetting(context.Request.QueryString["initialFree"], 0, out initialFree)',
+    'TryStrictSetting(context.Request.QueryString["initialPaid"], 0, out initialPaid)',
+    'TryOptionalStrictSetting(context.Request.QueryString["dailyGrant"], 0, out dailyGrant)',
+    "int? dailyGrant;", "|| initialFree > dailyCap", "result = _engine.SetAdminSettings(new AdminSettingsRequest",
+    'RequestId = requestId.ToString("D")', "DailyCap = dailyCap", "InitialFree = initialFree",
+    "InitialPaid = initialPaid", "DailyGrant = dailyGrant", "catch (OverflowException)",
+    "WriteAdminError(context.Response, 409,",
+    "WriteAdminJson(context.Response, CreateAdminSettingsResponse(result), 200);",
+):
+    if needle not in process_settings:
+        raise SystemExit("Strict /admin/api/settings request/canonical-response/overflow contract missing: " + needle)
+if "int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= minimum" not in OVERLAY_CORE:
+    raise SystemExit("Admin settings HTTP values must be canonical Int32 decimal strings")
+optional_setting = OVERLAY_CORE.split("private static bool TryOptionalStrictSetting", 1)[1].split(
+    "private AdminSettingsResponse CreateAdminSettingsResponse", 1)[0]
+for needle in ("parsed = null;", "if (value == null) return true;",
+               "if (!TryStrictSetting(value, minimum, out parsedValue)) return false;", "parsed = parsedValue;"):
+    if needle not in optional_setting:
+        raise SystemExit("Missing dailyGrant must remain null while present values stay strict: " + needle)
+legacy_rate_handler = OVERLAY_CORE.split("private void ProcessAdminDonationRate", 1)[1].split(
+    "private void ProcessAdminDonationTest", 1)[0]
+if ("_engine.SetDonationPricing(paidTipsPerUnit, donationUnitRub);" not in legacy_rate_handler
+        or "SetAdminSettings" in legacy_rate_handler or "DailyCap" in legacy_rate_handler
+        or "DailyGrant" in legacy_rate_handler):
+    raise SystemExit("Legacy donation-rate must update only pricing without resetting daily economy")
+for needle in (
+    '[DataMember(Name = "dailyCap", Order = 5)]', '[DataMember(Name = "initialFree", Order = 6)]',
+    '[DataMember(Name = "initialPaid", Order = 7)]', '[DataMember(Name = "users", Order = 8)]',
+    '[DataMember(Name = "dailyGrant", Order = 9)]', "DailyGrant = result.DailyGrant",
+    "Duplicate = result.IsDuplicate", "FreeBalance = user.FreeBalance.ToString(CultureInfo.InvariantCulture)",
+    "PaidBalance = user.PaidBalance.ToString(CultureInfo.InvariantCulture)",
+):
+    if needle not in OVERLAY_CORE:
+        raise SystemExit("Admin settings DTO must expose canonical settings and current user balances: " + needle)
+
+# DailyCap is additive/trailing in core results and is refreshed even for missing
+# users and duplicate/unknown admin grants, so adapters never need a literal /3.
+for needle in (
+    "public int DailyCap { get; set; }", "public int InitialFree { get; set; }",
+    "public int InitialPaid { get; set; }", "public int DailyGrant { get; set; }",
+    "AdminSettingsInfo settings = GetAdminSettings(connection);",
+    "DailyCap = settings.DailyCap", "InitialFree = settings.InitialFree", "InitialPaid = settings.InitialPaid",
+    "DailyGrant = settings.DailyGrant",
+):
+    if needle not in admin_core:
+        raise SystemExit("Admin snapshot must include runtime dailyCap and initial settings: " + needle)
+for needle in (
+    '[DataMember(Name = "dailyCap", Order = 9)]', '[DataMember(Name = "dailyGrant", Order = 13)]',
+    "DailyCap = snapshot.DailyCap", "DailyGrant = snapshot.DailyGrant",
+    "InitialFree = snapshot.InitialFree", "InitialPaid = snapshot.InitialPaid",
+):
+    if needle not in OVERLAY_CORE:
+        raise SystemExit("Admin snapshot HTTP DTO must expose dailyCap/initial settings: " + needle)
+balance_result = results_core.split("public sealed class BalanceResult", 1)[1].split(
+    "[DataContract]", 1)[0]
+admin_grant_result = results_core.split("public sealed class AdminGrantResult", 1)[1].split(
+    "public sealed class DonationResult", 1)[0]
+if (balance_result.rfind("public int DailyCap { get; set; }") < balance_result.rfind("public long PaidBalance")
+        or "[DataMember(Order = 8)] public int DailyCap { get; set; }" not in admin_grant_result
+        or admin_grant_result.rfind("DailyCap") < admin_grant_result.rfind("PaidBalance")):
+    raise SystemExit("BalanceResult/AdminGrantResult must retain trailing DailyCap fields")
+for needle in (
+    "int dailyCap = GetAdminSettings(connection).DailyCap;",
+    "new BalanceResult { Exists = false, TwitchUserId = id, DailyCap = dailyCap }",
+    "DailyCap = dailyCap",
+):
+    if needle not in balance_core:
+        raise SystemExit("GetBalances must return the current cap for known and missing users: " + needle)
+for needle in (
+    "int dailyCap = GetAdminSettings(connection).DailyCap;", "duplicate.DailyCap = dailyCap;",
+    "result.DailyCap = dailyCap;",
+):
+    if needle not in ADMIN_CORE:
+        raise SystemExit("AdminGrant must return the current cap for success/duplicate/unknown outcomes: " + needle)
+if not 0 <= ADMIN_CORE.find("result.DailyCap = dailyCap;") < ADMIN_CORE.find(
+        "EventStore.Save(connection, SqliteDatabase.AdminGrantEvent"):
+    raise SystemExit("AdminGrant must attach the current cap before saving every nonduplicate result")
+balance_command = SOURCE.split("public bool BalanceCommand()", 1)[1].split(
+    "public bool AdminGrantCommand()", 1)[0]
+for method, result_name in ((balance_command, "balance"), (admin_method, "result")):
+    if '((int)Get(' + result_name + ', "DailyCap")).ToString(CultureInfo.InvariantCulture)' not in method:
+        raise SystemExit("Adapter balance/grant response must use the returned dynamic DailyCap")
+    if re.search(r'"/\s*3"', method):
+        raise SystemExit("Adapter balance/grant response must not hardcode /3")
+
+# Settings UI keeps all six values editable without snapshot clobbering, retries
+# one safe request, confirms destructive conversion, and rejects stale snapshots.
+if ('data-page="settings"><span class="icon">⚙</span>Настройки' not in admin_html
+        or "<h2>Настройки</h2>" not in admin_html):
+    raise SystemExit("Admin fifth tab and page must be named Настройки")
+settings_fields = ast.literal_eval(admin_html.split("const settingsInputIds = ", 1)[1].split(";", 1)[0])
+if settings_fields != ["paidTipsPerUnit", "donationUnitRub", "dailyCap", "dailyGrant", "initialFree", "initialPaid"]:
+    raise SystemExit("Admin settings must contain exactly the six approved fields in canonical order")
+for field in settings_fields:
+    if 'id="' + field + '"' not in admin_html or field + ": String(settings." + field + ")" not in admin_html:
+        raise SystemExit("Admin settings input/payload missing approved field: " + field)
+for needle in (
+    'for="dailyGrant"', 'id="dailyGrant" type="number" min="0" max="2147483647" step="1"',
+    'inputmode="numeric" value="1" required', "dailyGrant: 1,",
+    "state.dailyGrant = Number(data.dailyGrant);",
+):
+    if needle not in admin_html:
+        raise SystemExit("Admin dailyGrant input/default/canonical state contract missing: " + needle)
+render_settings = admin_html.split("function renderSettings", 1)[1].split("function renderAll", 1)[0]
+for needle in (
+    "if (forceValues || (!settingsDirty && !settingsPending))",
+    "inputs.forEach(input => { input.disabled = settingsPending || !state.loaded; });",
+    "document.getElementById('saveRate').disabled = settingsPending || !state.loaded;",
+):
+    if needle not in render_settings:
+        raise SystemExit("Settings dirty/pending inputs must not be overwritten or double-submitted: " + needle)
+for needle in (
+    "let settingsPending = false;", "let settingsDirty = false;",
+    "settingsInputIds.forEach(id => document.getElementById(id).addEventListener('input', () => { settingsDirty = true; }));",
+):
+    if needle not in admin_html:
+        raise SystemExit("Settings dirty/pending state contract missing: " + needle)
+send_settings = admin_html.split("async function sendSettings", 1)[1].split(
+    "async function saveSettings", 1)[0]
+for needle in (
+    "const parameters = new URLSearchParams({", "requestId,", "for (let attempt = 0; attempt < 2; attempt++)",
+    "return await post('/admin/api/settings', parameters);", "const retryable = !error.status || error.status >= 500;",
+    "if (attempt || !retryable) throw error;", "setTimeout(resolve, 350)",
+):
+    if needle not in send_settings:
+        raise SystemExit("Settings save must retry only transient failures with the same request/payload: " + needle)
+if not 0 <= send_settings.find("const parameters = new URLSearchParams({") < send_settings.find(
+        "for (let attempt = 0; attempt < 2; attempt++)"):
+    raise SystemExit("Settings retry must construct its requestId and all six values only once")
+save_settings = admin_html.split("async function saveSettings", 1)[1].split(
+    "document.getElementById('rateForm')", 1)[0]
+for needle in (
+    "if (settingsPending || !state.loaded) return;", "readSettingsInput('dailyCap', 1)",
+    "readSettingsInput('dailyGrant', 0)", "if (dailyGrant === null)",
+    "readSettingsInput('initialFree', 0)", "readSettingsInput('initialPaid', 0)",
+    "if (initialFree > dailyCap)", "const affectedUsers = dailyCap < state.dailyCap ? state.users.filter",
+    "BigInt(user.freeBalance) > BigInt(dailyCap)", "if (affectedUsers.length && !confirm(",
+    "излишек перенесён в дополнительные типы", "const requestId = crypto.randomUUID();",
+    "const settings = { paidTipsPerUnit, donationUnitRub, dailyCap, dailyGrant, initialFree, initialPaid };",
+    "settingsDirty = true;", "settingsPending = true;", "const data = await sendSettings(settings, requestId);",
+    "settingsSaveSequenceBarrier = currentStartedSequence;", "applyCanonicalSettings(data);",
+    "state.users = data.users.map(user => normalizeUser(user));", "settingsDirty = false;",
+    "settingsPending = false;",
+):
+    if needle not in save_settings:
+        raise SystemExit("Settings validation/confirmation/canonical-save contract missing: " + needle)
+if not 0 <= save_settings.find("settingsSaveSequenceBarrier = currentStartedSequence;") < save_settings.find(
+        "state.users = data.users.map(user => normalizeUser(user));"):
+    raise SystemExit("Successful settings save must establish its stale-snapshot barrier before rendering canonical users")
+load_snapshot = admin_html.split("async function loadSnapshot()", 1)[1].split(
+    "async function togglePause", 1)[0]
+if ("let settingsSaveSequenceBarrier = 0;" not in admin_html
+        or "if (snapshotRequestId <= settingsSaveSequenceBarrier) return;" not in load_snapshot
+        or not 0 <= load_snapshot.find("if (snapshotRequestId <= settingsSaveSequenceBarrier) return;")
+        < load_snapshot.find("applyCanonicalSettings(data);")):
+    raise SystemExit("settingsSaveSequenceBarrier must reject every stale in-flight snapshot before state mutation")
+normalize_user = admin_html.split("function normalizeUser", 1)[1].split("function renderPause", 1)[0]
+for needle in (
+    "const paidOverrides = new Map();", "const paidOverride = paidOverrides.get(id);",
+    "snapshotRequestId > paidOverride.snapshotStartedAtSave", "paidOverrides.delete(id);",
+    "freeBalance = paidOverride.freeBalance;", "paidBalance = paidOverride.paidBalance;",
+    "paidOverrides.set(userId, {", "freeBalance: String(data.user.freeBalance)",
+    "paidBalance: String(data.user.paidBalance)", "snapshotStartedAtSave: currentStartedSequence",
+):
+    if needle not in admin_html and needle not in normalize_user:
+        raise SystemExit("paidOverrides must preserve canonical paid/free balances across stale snapshots: " + needle)
+if ("if (daily) display.append(element('span', '', '/' + state.dailyCap));" not in admin_html
+        or "element('span', '', '/3')" in admin_html):
+    raise SystemExit("Admin user rows must use state.dailyCap as their dynamic denominator")
+print("Admin v7 notes/pause/tip_blocked, transactional SetUserTipBlocked, blocked no-spend/no-outbox, protected DTO/API and lock/override/focus UI contracts: OK")
+print("Runtime paid/note idempotency, donation journal/test stats, pricing, RUB revenue and lazy avatar contracts: OK")
+print("Schema7 Int32 grants, daily_grant default/nullable preservation, clamped actual grants/zero markers and trailing result/snapshot/API DailyGrant: OK")
+print("Atomic deduped cap conversion with per-user ledger, overflow rollback/no outbox, protected settings+legacy APIs and dynamic adapter/UI: OK")
+
+# Approved 2.0.12 recent-tip status projection: every tip ledger row survives a
+# missing outbox row, and its event key determines the read-only queue status.
+recent_tip_query = admin_core.split(
+    "SELECT users.display_name, ledger.created_utc, COALESCE(outbox.status, '') FROM ledger", 1
+)[1].split('using (SQLiteCommand command = SqliteDatabase.Command(connection, @"\nSELECT donation_id', 1)[0]
+for needle in (
+    "INNER JOIN users ON users.twitch_user_id = ledger.twitch_user_id",
+    "LEFT JOIN outbox ON outbox.source_event_type = 'tip' AND outbox.source_event_key = ledger.event_key",
+    "WHERE ledger.event_type = 'tip'", "ORDER BY ledger.ledger_id DESC LIMIT $limit;",
+    "snapshot.RecentTips.Add(new AdminRecentTip", "OutboxStatus = reader.GetString(2)",
+):
+    if needle not in recent_tip_query:
+        raise SystemExit("Recent tips must LEFT JOIN outbox by tip event key and project COALESCE status: " + needle)
+admin_recent_tip = admin_core.split("public sealed class AdminRecentTip", 1)[1].split(
+    "public sealed class AdminDonationEntry", 1)[0]
+if ("public string OutboxStatus { get; set; }" not in admin_recent_tip
+        or admin_recent_tip.find("OutboxStatus") < admin_recent_tip.find("CreatedUtc")):
+    raise SystemExit("AdminRecentTip.OutboxStatus must trail display name and timestamp")
+admin_recent_response = OVERLAY_CORE.split("public sealed class AdminRecentResponse", 1)[1].split(
+    "public sealed class AdminDonationResponse", 1)[0]
+for needle in (
+    '[DataMember(Name = "displayName", Order = 1)]', '[DataMember(Name = "createdUtc", Order = 2)]',
+    '[DataMember(Name = "status", Order = 3)]', "public string Status { get; set; }",
+):
+    if needle not in admin_recent_response:
+        raise SystemExit("Recent-tip HTTP response must expose trailing Order=3 status: " + needle)
+if (admin_recent_response.find("Status") < admin_recent_response.find("CreatedUtc")
+        or "Status = tip.OutboxStatus" not in OVERLAY_CORE):
+    raise SystemExit("Recent-tip snapshot mapping must populate trailing status from OutboxStatus")
+
+# Tips are a compact responsive read-only view. Known states have short Russian
+# labels; empty and unknown values use the same safe missing-state fallback.
+recent_status_labels = admin_html.split("const recentStatusLabels = {", 1)[1].split("};", 1)[0]
+for needle in (
+    "pending: 'Очередь'", "claimed: 'Очередь'", "acknowledged: 'Готово'",
+    "dead: 'Ошибка'", "missing: '—'",
+):
+    if needle not in recent_status_labels:
+        raise SystemExit("Recent-tip short Russian status label missing: " + needle)
+render_recent = admin_html.split("function renderRecent()", 1)[1].split("function renderDonations()", 1)[0]
+for needle in (
+    "Object.prototype.hasOwnProperty.call(recentStatusLabels, item.status) ? item.status : 'missing'",
+    "element('div', 'queue-name', String(item.displayName))",
+    "element('span', 'queue-status ' + status, recentStatusLabels[status])",
+    "element('time', 'queue-time', time)", "container.textContent = '';",
+):
+    if needle not in render_recent:
+        raise SystemExit("Recent-tip safe text/status fallback rendering contract missing: " + needle)
+if any(forbidden in render_recent for forbidden in ("addEventListener", "fetch(", "post(", "<button", "<input")):
+    raise SystemExit("Recent-tip renderer must remain read-only and must not mutate the queue")
+recent_section = admin_html.split('<section class="page" id="recent">', 1)[1].split(
+    '<section class="page" id="donations">', 1)[0]
+if re.search(r"<(?:button|input|select|textarea)\b|contenteditable", recent_section, re.I):
+    raise SystemExit("Recent Tips section must not contain editable or queue-mutating controls")
+for needle in (
+    ".queue-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;",
+    ".queue-item > * { min-width: 0; }", ".queue-name { overflow: hidden;",
+    "text-overflow: ellipsis;", ".queue-status { display: inline-block;",
+    "@media (max-width: 600px)", ".queue-item { gap: 8px; padding: 12px 10px; }",
+):
+    if needle not in admin_html:
+        raise SystemExit("Recent-tip responsive three-column grid/compact mobile CSS missing: " + needle)
+print("Recent50 tip LEFT JOIN/COALESCE event-key status, trailing response DTO, five Russian labels and responsive read-only UI: OK")
+
+# Absolute paid/daily values extend the existing transactional operations without
+# changing their legacy delta paths or creating a second event/outbox mechanism.
+paid_adjust_absolute = admin_core.split("public AdminPaidAdjustmentResult AdjustPaidBalance", 1)[1].split(
+    "private static AdminPaidAdjustmentResult AdjustmentResult", 1)[0]
+for needle in (
+    "request.Value.HasValue", "request.Value.Value < 0", "Specify either Delta or Value, not both.",
+    "long delta = request.Value.HasValue ? request.Value.Value - user.PaidBalance : request.Delta;",
+    "if (delta != 0)", "user.PaidBalance += delta;", "0, delta, SqliteDatabase.AdminPanelAdjustEvent, nowUtc);",
+):
+    if needle not in paid_adjust_absolute:
+        raise SystemExit("Paid absolute Int64 value/delta/no-op ledger contract missing: " + needle)
+process_paid_absolute = OVERLAY_CORE.split("private void ProcessAdminPaid", 1)[1].split(
+    "private void ProcessAdminDaily", 1)[0]
+for needle in (
+    'context.Request.QueryString["value"]', "hasDelta == hasValue",
+    "long.TryParse(absoluteValue, NumberStyles.None, CultureInfo.InvariantCulture, out parsedValue)",
+    "Value = hasValue ? parsedValue : (long?)null",
+):
+    if needle not in process_paid_absolute:
+        raise SystemExit("Paid absolute-value HTTP validation contract missing: " + needle)
+
+# Approved 2.0.13 admin daily +/-1: one deduped transaction adjusts only the
+# existing user's free balance, bounded by zero and the current runtime cap.
+daily_request = admin_core.split("public sealed class AdminDailyAdjustmentRequest", 1)[1].split(
+    "public sealed class AdminUserNoteRequest", 1)[0]
+for needle in (
+    "public string RequestId { get; set; }", "public string TwitchUserId { get; set; }",
+    "public int Delta { get; set; }", "public long? Value { get; set; }",
+):
+    if needle not in daily_request:
+        raise SystemExit("Admin daily request must contain requestId, numeric user ID and delta: " + needle)
+daily_result = admin_core.split("public sealed class AdminDailyAdjustmentResult", 1)[1].split(
+    "public enum AdminDailyAdjustmentOutcome", 1)[0]
+for needle in (
+    "[DataMember(Order = 1)] public AdminDailyAdjustmentOutcome Outcome { get; set; }",
+    "[DataMember(Order = 2)] public bool IsDuplicate { get; set; }",
+    "[DataMember(Order = 3)] public string TwitchUserId { get; set; }",
+    "[DataMember(Order = 4)] public string Login { get; set; }",
+    "[DataMember(Order = 5)] public string TargetDisplayName { get; set; }",
+    "[DataMember(Order = 6)] public long FreeBalance { get; set; }",
+    "[DataMember(Order = 7)] public long PaidBalance { get; set; }",
+    "[DataMember(Order = 8)] public string Note { get; set; }",
+    "[DataMember(Order = 9)] public bool TipBlocked { get; set; }",
+):
+    if needle not in daily_result:
+        raise SystemExit("Admin daily result must retain the complete canonical user: " + needle)
+daily_outcomes = admin_core.split("public enum AdminDailyAdjustmentOutcome", 1)[1].split(
+    "public sealed partial class TipBotEngine", 1)[0]
+for needle in ("Success", "UnknownUser", "NoBalance", "CapReached"):
+    if needle not in daily_outcomes:
+        raise SystemExit("Admin daily outcome missing: " + needle)
+
+daily_adjust = admin_core.split("public AdminDailyAdjustmentResult AdjustDailyBalance", 1)[1].split(
+    "private static AdminDailyAdjustmentResult DailyAdjustmentResult", 1)[0]
+for needle in (
+    "Guard.Required(request.RequestId, \"RequestId\")",
+    "Guid.TryParseExact(requestId, \"D\", out parsedRequestId)",
+    "requestId = parsedRequestId.ToString(\"D\")",
+    "Guard.TwitchId(request.TwitchUserId)",
+    "if (c < '0' || c > '9')",
+    "if (request.Delta != 1 && request.Delta != -1)", "request.Value.HasValue",
+    "if (request.Value.Value < 0)", "Specify either Delta or Value, not both.",
+    "return _database.Write(connection =>",
+    "EventStore.TryGet(connection, SqliteDatabase.AdminPanelDailyEvent, requestId, out duplicate)",
+    "duplicate.IsDuplicate = true;", "return duplicate;",
+    "UserStore.FindById(connection, userId)",
+    "Outcome = AdminDailyAdjustmentOutcome.UnknownUser",
+    "else if (!request.Value.HasValue && request.Delta < 0 && user.FreeBalance == 0)",
+    "DailyAdjustmentResult(AdminDailyAdjustmentOutcome.NoBalance, user)",
+    "request.Value.Value > GetAdminSettings(connection).DailyCap",
+    "!request.Value.HasValue && request.Delta > 0 && user.FreeBalance >= GetAdminSettings(connection).DailyCap",
+    "DailyAdjustmentResult(AdminDailyAdjustmentOutcome.CapReached, user)",
+    "long delta = request.Value.HasValue ? request.Value.Value - user.FreeBalance : request.Delta;",
+    "if (delta != 0)", "user.FreeBalance += delta;",
+    "UserStore.UpdateBalances(connection, userId, user.FreeBalance, user.PaidBalance, nowUtc);",
+    "EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelDailyEvent, requestId,",
+    "delta, 0, SqliteDatabase.AdminPanelDailyEvent, nowUtc);",
+    "DailyAdjustmentResult(AdminDailyAdjustmentOutcome.Success, user)",
+    "EventStore.Save(connection, SqliteDatabase.AdminPanelDailyEvent, requestId, result, nowUtc);",
+):
+    if needle not in daily_adjust:
+        raise SystemExit("Transactional daily delta/zero/runtime-cap/ledger contract missing: " + needle)
+if daily_adjust.count("_database.Write") != 1 or daily_adjust.count("EventStore.Save(") != 1:
+    raise SystemExit("AdjustDailyBalance must use exactly one write transaction and one processed-event save path")
+daily_order = [daily_adjust.find(needle) for needle in (
+    "EventStore.TryGet(connection, SqliteDatabase.AdminPanelDailyEvent",
+    "UserStore.FindById(connection, userId)",
+    "else if (!request.Value.HasValue && request.Delta < 0 && user.FreeBalance == 0)",
+    "GetAdminSettings(connection).DailyCap",
+    "user.FreeBalance += delta;",
+    "EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelDailyEvent",
+    "EventStore.Save(connection, SqliteDatabase.AdminPanelDailyEvent",
+)]
+if -1 in daily_order or daily_order != sorted(daily_order):
+    raise SystemExit("Daily adjustment must dedupe before lookup/writes and save its outcome after the signed ledger")
+if daily_adjust.find("return duplicate;") > daily_adjust.find("UserStore.FindById(connection, userId)"):
+    raise SystemExit("Duplicate daily requests must return before user lookup or any mutation")
+for forbidden in ("outbox", "INSERT INTO donations", "MarkDonationTest", "credited_paid"):
+    if forbidden in daily_adjust:
+        raise SystemExit("Daily adjustment must not create outbox or donation-stat side effects: " + forbidden)
+daily_projection = admin_core.split("private static AdminDailyAdjustmentResult DailyAdjustmentResult", 1)[1].split(
+    "private static string ReadDonationRevenue", 1)[0]
+for needle in (
+    "TwitchUserId = user.TwitchUserId", "Login = user.Login",
+    "TargetDisplayName = user.DisplayName", "FreeBalance = user.FreeBalance",
+    "PaidBalance = user.PaidBalance", "Note = user.Note", "TipBlocked = user.TipBlocked",
+):
+    if needle not in daily_projection:
+        raise SystemExit("Daily result projection must return canonical identity/balances/note/block: " + needle)
+if 'internal const string AdminPanelDailyEvent = "admin-panel-daily";' not in sqlite_core:
+    raise SystemExit("Daily adjustment must use the dedicated admin-panel-daily event/ledger type")
+
+# The protected endpoint rejects malformed input and exposes stable 400/404/409
+# errors; success and duplicates return the same complete AdminUserResponse DTO.
+daily_route = OVERLAY_CORE.split(
+    'if (string.Equals(path, "/admin/api/daily", StringComparison.Ordinal))', 1
+)[1].split('if (string.Equals(path, "/admin/api/user/note"', 1)[0]
+for needle in ('RequireMethod(context, "POST")', "RequireAdminPost(context)", "ProcessAdminDaily(context);"):
+    if needle not in daily_route:
+        raise SystemExit("Protected /admin/api/daily POST route missing: " + needle)
+process_daily = OVERLAY_CORE.split("private void ProcessAdminDaily", 1)[1].split(
+    "private void ProcessAdminUserNote", 1)[0]
+for needle in (
+    'context.Request.QueryString["userId"]', 'context.Request.QueryString["delta"]',
+    'context.Request.QueryString["requestId"]', "ValidTwitchId(userId)",
+    'string.Equals(deltaValue, "1", StringComparison.Ordinal)',
+    'string.Equals(deltaValue, "-1", StringComparison.Ordinal)',
+    'Guid.TryParseExact(requestId, "D", out parsedRequestId)',
+    'context.Request.QueryString["value"]',
+    "long.TryParse(absoluteValue, NumberStyles.None, CultureInfo.InvariantCulture, out parsedValue)",
+    "hasDelta == hasValue", "hasValue ? parsedValue : (long?)null",
+    "_engine.AdjustDailyBalance(new AdminDailyAdjustmentRequest",
+    "TwitchUserId = userId", 'Delta = hasDelta ? (deltaValue == "1" ? 1 : -1) : 0',
+    'RequestId = parsedRequestId.ToString("D")',
+    "AdminDailyAdjustmentOutcome.UnknownUser", 'WriteAdminError(context.Response, 404, "Unknown Twitch user.")',
+    "AdminDailyAdjustmentOutcome.NoBalance", 'WriteAdminError(context.Response, 409, "Daily balance is already zero.")',
+    "AdminDailyAdjustmentOutcome.CapReached",
+    'WriteAdminError(context.Response, 409, "Daily balance has reached the current cap.")',
+    "new AdminDailyResponse", "Ok = true", "Duplicate = result.IsDuplicate", "User = new AdminUserResponse",
+    "TwitchUserId = result.TwitchUserId", "Login = result.Login", "DisplayName = result.TargetDisplayName",
+    "FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture)",
+    "PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture)",
+    "Note = result.Note", "TipBlocked = result.TipBlocked", "AvatarUrl = AdminAvatarUrl(result.TwitchUserId)",
+):
+    if needle not in process_daily:
+        raise SystemExit("/admin/api/daily validation/error/canonical-user contract missing: " + needle)
+daily_response = OVERLAY_CORE.split("public sealed class AdminDailyResponse", 1)[1].split(
+    "public sealed class AdminUserNoteResponse", 1)[0]
+for needle in (
+    '[DataMember(Name = "ok", Order = 1)]', '[DataMember(Name = "duplicate", Order = 2)]',
+    '[DataMember(Name = "user", Order = 3)]', "public AdminUserResponse User { get; set; }",
+):
+    if needle not in daily_response:
+        raise SystemExit("AdminDailyResponse must expose ok/duplicate/full user in stable order: " + needle)
+
+# The daily stepper uses BigInt-safe zero/cap guards and the shared per-user
+# pending lock. It retries only transient failures with the original requestId,
+# then installs a bounded paidOverrides balance override from the canonical DTO.
+daily_cap_guard = admin_html.split("function isAtDailyCap", 1)[1].split("function toast", 1)[0]
+if "BigInt(String(value)) >= BigInt(String(state.dailyCap))" not in daily_cap_guard:
+    raise SystemExit("Daily plus control must compare arbitrary-size balances with the runtime cap using BigInt")
+daily_row = admin_html.split("function createUserRow", 1)[1].split("function renderUsers", 1)[0]
+balance_editor = admin_html.split("const maxPaidBalance = 9223372036854775807n;", 1)[1].split("function createUserRow", 1)[0]
+for needle in (
+    "const daily = createBalanceStepper(user, 'daily');", "const stepper = createBalanceStepper(user, 'paid');",
+):
+    if needle not in daily_row:
+        raise SystemExit("Users must create daily and paid inputs through the shared balance editor: " + needle)
+for needle in (
+    "const pending = pendingUsers.has(id);", "minus.disabled = pending || isZero(raw);",
+    "plus.disabled = pending || (daily ? isAtDailyCap(raw) : BigInt(raw) === maxPaidBalance);",
+    "input.inputMode = 'numeric';", "input.maxLength = 19;", "input.readOnly = true;",
+    "input.value = daily ? raw : formatAmount(raw);", "if (event.data && /\\D/.test(event.data)) event.preventDefault();",
+    "input.value.replace(/[^0-9]/g, '')", "beginBalanceEdit(user, kind, input)", "input.select();",
+    "stepper.classList.add('editing');", "if (balanceEdit) return;", "commitBalanceEdit(id, kind, input, true)",
+    "commitBalanceEdit(id, kind, input, false)", "cancelBalanceEdit();", "parseBalanceDraft(input, kind)",
+    "if (target < 0n || target > maximum) return;", "adjustBalanceDraft(input, kind, -1)",
+    "adjustBalanceDraft(input, kind, 1)", "event.preventDefault();",
+    ".stepper button:disabled { cursor: default; }", ".stepper.editing",
+    ".daily .balance-value { text-align: right; }", "margin-left: 3px; margin-right: 7px;",
+    "if (daily) changeDaily(id, -1);", "if (daily) changeDaily(id, 1);",
+):
+    if needle not in balance_editor and needle not in admin_html:
+        raise SystemExit("Numeric balance editing/local-stepper/snapshot/cursor contract missing: " + needle)
+send_daily = admin_html.split("async function sendDaily", 1)[1].split("async function changeDaily", 1)[0]
+for needle in (
+    "const parameters = new URLSearchParams({ userId, delta: String(delta), requestId });",
+    "for (let attempt = 0; attempt < 2; attempt++)", "return await post('/admin/api/daily', parameters);",
+    "const retryable = !error.status || error.status >= 500;", "if (attempt || !retryable) throw error;",
+    "await new Promise(resolve => setTimeout(resolve, 350));",
+    "const parameters = new URLSearchParams({ userId, value, requestId });",
+):
+    if needle not in send_daily:
+        raise SystemExit("Daily UI one-retry/same-requestId/transient-only contract missing: " + needle)
+if not 0 <= send_daily.find("const parameters = new URLSearchParams({") < send_daily.find(
+        "for (let attempt = 0; attempt < 2; attempt++)"):
+    raise SystemExit("Daily retry must construct its requestId and payload once before the retry loop")
+change_daily = admin_html.split("async function changeDaily", 1)[1].split("async function changePaid", 1)[0]
+for needle in (
+    "if (pendingUsers.has(userId)) return;", "const requestId = crypto.randomUUID();",
+    "pendingUsers.set(userId, 'daily');", "renderUsers();", "await sendDaily(userId, delta, requestId)",
+    "await sendDailyValue(userId, absoluteValue, requestId);",
+    "if (!data || data.ok !== true || !data.user) throw new Error('Некорректный ответ сервера');",
+    "paidOverrides.set(userId, {", "freeBalance: String(data.user.freeBalance)",
+    "paidBalance: String(data.user.paidBalance)", "snapshotStartedAtSave: currentStartedSequence",
+    "replaceUser(data.user);", "data.duplicate", "pendingUsers.delete(userId);",
+):
+    if needle not in change_daily:
+        raise SystemExit("Daily UI pending/canonical-response/paidOverrides lifecycle missing: " + needle)
+for needle in (
+    ".table { overflow: hidden; overflow-x: auto;", "minmax(max-content, .75fr)", "min-width: max-content;",
+    ".daily.stepper { min-width: max-content; max-width: none; padding: 0; }",
+    "grid-template-columns: 32px minmax(7ch, max-content) 32px", "width: max-content; overflow: hidden;",
+    "@media (max-width: 800px)", "grid-template-columns: minmax(180px, 1.4fr) minmax(122px, max-content) 128px",
+    "grid-template-columns: 30px minmax(7ch, max-content) 30px",
+):
+    if needle not in admin_html:
+        raise SystemExit("Daily max-content responsive/no-clipping layout contract missing: " + needle)
+print("Admin daily +/-1 transactional dedupe/runtime cap/signed ledger/no outbox, protected 400/404/409 API and full canonical user: OK")
+print("Daily BigInt zero/cap stepper, shared pending lock, one transient retry, bounded paidOverrides and max-content responsive layout: OK")
+
+# Approved 2.0.14 long-nick UI: only nicks over twelve Unicode code points become
+# accessible buttons; the full value remains text and the popover survives rerenders.
+nick_long_style = re.search(r"(?m)^\.nick-long\s*\{(?P<body>[^}]*)\}", admin_html)
+nick_popover_style = re.search(r"(?m)^\.nick-popover\s*\{(?P<body>[^}]*)\}", admin_html)
+if nick_long_style is None or nick_popover_style is None:
+    raise SystemExit("Long-nick button and fixed popover CSS blocks are required")
+for needle in (
+    "display: block;", "width: 12ch;", "max-width: 100%;", "text-overflow: clip;",
+    "-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5ch), transparent);",
+    "mask-image: linear-gradient(to right, #000 calc(100% - 2.5ch), transparent);",
+):
+    if needle not in nick_long_style.group("body"):
+        raise SystemExit("Long-nick 12ch gradient-mask CSS contract missing: " + needle)
+for needle in ("position: fixed;", "max-width: calc(100vw - 16px);", "overflow-wrap: anywhere;"):
+    if needle not in nick_popover_style.group("body"):
+        raise SystemExit("Nick popover fixed/viewport-safe CSS contract missing: " + needle)
+if ("<div class=\"nick-popover\" id=\"nickPopover\" role=\"dialog\" aria-label=\"Полный ник\" tabindex=\"-1\" hidden></div>"
+        not in admin_html or ".nick-popover[hidden] { display: none; }" not in admin_html):
+    raise SystemExit("Nick popover must be one labelled, hidden dialog outside the clipped user table")
+for needle in (
+    "const isLongNick = Array.from(user.displayName).length > 12;",
+    "const nick = element(isLongNick ? 'button' : 'div', isLongNick ? 'nick nick-long' : 'nick', user.displayName);",
+    "nick.type = 'button';", "nick.dataset.userId = id;",
+    "nick.title = 'Показать полный ник ' + user.displayName;",
+    "nick.setAttribute('aria-label', 'Показать полный ник ' + user.displayName);",
+    "nick.setAttribute('aria-expanded', 'false');", "nick.setAttribute('aria-controls', 'nickPopover');",
+    "nick.addEventListener('click', () => toggleNickPopover(user, nick));",
+):
+    if needle not in daily_row:
+        raise SystemExit("Long Unicode nick accessible-button/full-text contract missing: " + needle)
+
+close_nick = admin_html.split("function closeNickPopover(restoreFocus = false)", 1)[1].split(
+    "function positionNickPopover()", 1)[0]
+for needle in (
+    "nickPopover.hidden = true;", "nickPopoverAnchor = null;",
+    "rows.querySelectorAll('.nick-long[aria-expanded=\"true\"]').forEach(button => button.setAttribute('aria-expanded', 'false'));",
+    "const freshButton = findNickButton(userId);", "if (freshButton) freshButton.focus();",
+):
+    if needle not in close_nick:
+        raise SystemExit("Nick popover close/ARIA/fresh-focus restoration contract missing: " + needle)
+position_nick = admin_html.split("function positionNickPopover()", 1)[1].split(
+    "function toggleNickPopover", 1)[0]
+for needle in (
+    "if (!nickPopoverAnchor.isConnected || !nickPopoverAnchor.getClientRects().length)",
+    "const anchorRect = nickPopoverAnchor.getBoundingClientRect();",
+    "const popoverRect = nickPopover.getBoundingClientRect();",
+    "const viewportWidth = document.documentElement.clientWidth;", "const viewportHeight = window.innerHeight;",
+    "const left = Math.min(Math.max(margin, anchorRect.left), Math.max(margin, viewportWidth - popoverRect.width - margin));",
+    "if (top + popoverRect.height > viewportHeight - margin) top = anchorRect.top - popoverRect.height - gap;",
+    "top = Math.min(Math.max(margin, top), Math.max(margin, viewportHeight - popoverRect.height - margin));",
+    "nickPopover.style.left = left + 'px';", "nickPopover.style.top = top + 'px';",
+):
+    if needle not in position_nick:
+        raise SystemExit("Nick popover fresh-anchor/viewport-clamping contract missing: " + needle)
+toggle_nick = admin_html.split("function toggleNickPopover(user, button)", 1)[1].split(
+    "function createUserRow", 1)[0]
+for needle in (
+    "if (nickPopoverUserId === user.twitchUserId && !nickPopover.hidden)", "closeNickPopover(true);",
+    "nickPopoverAnchor = button;", "nickPopover.textContent = user.displayName;",
+    "nickPopover.hidden = false;", "button.setAttribute('aria-expanded', 'true');", "positionNickPopover();",
+):
+    if needle not in toggle_nick:
+        raise SystemExit("Same-nick toggle/safe-text/expanded-state contract missing: " + needle)
+if not 0 <= toggle_nick.find("if (nickPopoverUserId === user.twitchUserId && !nickPopover.hidden)") < toggle_nick.find(
+        "closeNickPopover(true);"):
+    raise SystemExit("Clicking the same open nick must close the popover and restore focus")
+
+render_users = admin_html.split("function renderUsers()", 1)[1].split("const recentStatusLabels", 1)[0]
+for needle in (
+    "const activeElement = document.activeElement;",
+    "const focusedNickId = activeElement && activeElement.classList.contains('nick-long') ? activeElement.dataset.userId : null;",
+    "rows.textContent = '';", "const freshButton = findNickButton(nickPopoverUserId);",
+    "nickPopoverAnchor = freshButton;", "nickPopover.textContent = user.displayName;",
+    "freshButton.setAttribute('aria-expanded', 'true');", "positionNickPopover();",
+    "const freshButton = findNickButton(focusedNickId);", "if (freshButton) freshButton.focus();",
+):
+    if needle not in render_users:
+        raise SystemExit("Snapshot fresh-anchor/focus/safe-text contract missing: " + needle)
+if not 0 <= render_users.find("const focusedNickId") < render_users.find("rows.textContent = '';") < render_users.find(
+        "nickPopoverAnchor = freshButton;") < render_users.find("const freshButton = findNickButton(focusedNickId);"):
+    raise SystemExit("Snapshot must capture focus before rerender, then refresh the anchor and restore focus")
+for needle in (
+    "nickPopover.addEventListener('click', () => closeNickPopover(true));",
+    "if (nickPopoverUserId === null || nickPopover.contains(event.target)) return;",
+    "if (event.target instanceof Element && event.target.closest('.nick-long')) return;",
+    "closeNickPopover();", "else if (nickPopoverUserId !== null) closeNickPopover(true);",
+    "window.addEventListener('resize', positionNickPopover);",
+    "document.addEventListener('scroll', positionNickPopover, true);",
+):
+    if needle not in admin_html:
+        raise SystemExit("Nick popover same-popover/outside/Escape/resize/scroll contract missing: " + needle)
+print("Long Unicode nick 12ch gradient buttons, fixed clamped popover, ARIA toggling, snapshot-safe text/anchor/focus and close events: OK")
 
 updater = (ROOT / "tools" / "update_tipbot.ps1").read_text(encoding="utf-8-sig")
 updater_test = (ROOT / "tools" / "test_update_tipbot.py").read_text(encoding="utf-8-sig")
 for needle in (
     "Assert-HostClosed", "Read-VerifiedImport", "New-FullBackup", "deploy_tipbot.ps1",
     "Write-AtomicUtf8Bom", "Post-write", "Set-ExistingProperty", "NoStart",
+    "$NewTipBlockActions = [ordered]@{", "TipBot Block Tips", "TipBot Unblock Tips",
+    "bba1b0a9-fb96-5a63-8078-ac244af0ed1c", "BlockTipsCommand", "!остудить",
+    "ab00fee9-b6d4-5bbb-9c25-b44643796f05", "UnblockTipsCommand", "!помиловать",
+    "$imported.Count -ne 11", "@($document.data.commands).Count -ne 7",
+    "Assert-NewTipBlockImport $imported @($document.data.commands)",
+    "New-ExpectedTipBlockGuard", "New-ExpectedTipBlockChatResponse", "New-ExpectedTipBlockCommand",
+    "$subActions.Count -ne 3", "$subActions[0].type -ne 99999", "$subActions[1].type -ne 120",
+    "$subActions[2].type -ne 10", "permittedGroups = @('Broadcaster', 'Moderator')",
+    "$expected.actions += (Copy-Json $importedAction)",
+    "$expectedCommands.commands += (Copy-Json $importedCommand)",
+    "Unsafe partial tip-block state", "Another command already uses the $alias alias",
+    "Tip-block trigger ID collision", "Tip-block trigger command reference collision",
+    "Internal safety diff detected an actions.json mutation outside approved code/reference/addition fields.",
+    "Internal safety diff detected an unrelated command mutation.",
+    "Write-ProfileDocumentsWithRollback", "Restore-FullBackup", "Assert-RestoredDirectory",
+    "app data and TipBot were restored byte-exactly", "wrapper byteCode changed $($info.WrappersChanged)/10",
 ):
     if needle not in updater:
         raise SystemExit("Missing one-click PowerShell updater safety contract: " + needle)
 for needle in (
     "TemporaryDirectory", "semantic diff", "second normal update was not byte-idempotent",
     "checksum mismatch", "wrong deterministic ID/name", "host lock exists",
+    'len(imported["data"]["actions"]) == 11', 'len(imported["data"]["commands"]) == 7',
+    "Tip-block actions/commands/triggers added: 2/2/2", "Tip-block actions/commands/triggers added: 0/0/0",
+    "Checksum-consistent malformed tip-block trigger/native/command/queue imports refused: PASS",
+    "Tip-block alias collisions and action/command partial states refused before writes: PASS",
+    'snapshot_tree(app / "data") == before_data', 'snapshot_tree(tipbot) == before_tipbot',
+    "Post-deploy failure: full app data + TipBot DLL/UI/profile byte-exact rollback: PASS",
 ):
     if needle not in updater_test:
         raise SystemExit("Missing disposable updater fixture contract: " + needle)
-print("One-click PowerShell updater backup, closed-host, deterministic patch, atomic verification and fixture contracts: OK")
+normal_update = updater.split("function Invoke-NormalUpdate", 1)[1].split("function Invoke-Migration", 1)[0]
+update_order = [normal_update.find(needle) for needle in (
+    "New-FullBackup", "Invoke-StagedDeploy", "Write-ProfileDocumentsWithRollback", "Restore-FullBackup",
+)]
+if -1 in update_order or update_order != sorted(update_order):
+    raise SystemExit("Configured updater must back up before deploy/profile writes and fully restore data+TipBot on failure")
+print("Configured updater strictly validates 11 actions/10 wrappers/7 commands/5 responses, adds both tip-block bindings idempotently and rolls back data+TipBot: OK")
 
 version_text = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 if not re.fullmatch(r"\d+\.\d+\.\d+", version_text):
     raise SystemExit("VERSION must contain strict numeric X.Y.Z")
+if version_text != "2.0.17":
+    raise SystemExit("Approved compact daily balance release must use VERSION 2.0.17")
 version_props = (ROOT / "Directory.Build.props").read_text(encoding="utf-8-sig")
 for needle in ("InformationalVersion", "TipBotVersion", "AssemblyVersion"):
     if needle not in version_props:
@@ -834,14 +1697,361 @@ if ('ROOT / "config" / "extension.local.example.json"' not in smoke_prepare
         or 'RUNTIME / "config" / "extension.local.example.json"' not in smoke_prepare):
     raise SystemExit("Host smoke must copy the public extension example")
 
-if import_document.get("meta", {}).get("version") != version_text:
-    raise SystemExit("tipbot.sb metadata version is stale; rebuild it from VERSION")
+# Approved OBS marker/layout and Extension 0.0.2 contracts. The 0.0.1
+# frontend and all legacy tip/status endpoints above remain independent.
+obs_layout = (ROOT / "src" / "TipBot" / "ObsLayout.cs").read_text(encoding="utf-8-sig")
+marker_html = (ROOT / "marker" / "index.html").read_text(encoding="utf-8-sig")
+marker_route = OVERLAY_CORE.split(
+    'if (string.Equals(path, "/extension/marker", StringComparison.Ordinal))', 1
+)[1].split('if (string.Equals(path, "/overlay"', 1)[0]
+for needle in (
+    'RequireMethod(context, "GET")',
+    'Path.Combine(_contentRoot, "marker", "index.html")',
+    '"text/html; charset=utf-8"',
+):
+    if needle not in marker_route:
+        raise SystemExit("OBS marker must retain its local GET/HTML route: " + needle)
+asset_route = OVERLAY_CORE.split('case "/assets/tip-button-inactive-112x50.png":', 1)[1].split(
+    'case "/assets/rakiyana_avatar_icon.png":', 1)[0]
+if 'contentType = "image/png"' not in asset_route or "relative = path.Substring(1)" not in asset_route:
+    raise SystemExit("OBS marker PNG must use the existing local image/png asset route")
+for needle in (
+    "script-src 'none'", "background:transparent", "pointer-events:none",
+    "url('/assets/tip-button-inactive-112x50.png')", "0 0/100% 100% no-repeat", "opacity:.85",
+    '<div id="marker" aria-hidden="true"></div>',
+):
+    if needle not in marker_html:
+        raise SystemExit("OBS marker inactive/transparent/scaled HTML contract missing: " + needle)
+if (re.search(r"<script\b|\son[a-z]+\s*=|javascript:|fetch\s*\(|WebSocket|Twitch\.ext", marker_html, re.I)
+        or "<img" in marker_html.lower()):
+    raise SystemExit("OBS marker HTML must remain script-free and use only the approved inactive PNG")
+marker_png = (ROOT / "assets" / "tip-button-inactive-112x50.png").read_bytes()
+legacy_marker_png = (ROOT / "extension" / "assets" / "tip-button-inactive-112x50.png").read_bytes()
+v002_marker_png = (ROOT / "extension" / "v0.0.2" / "assets" / "tip-button-inactive-112x50.png").read_bytes()
+if (marker_png != legacy_marker_png or marker_png != v002_marker_png
+        or marker_png[:8] != b"\x89PNG\r\n\x1a\n"
+        or int.from_bytes(marker_png[16:20], "big") != 112
+        or int.from_bytes(marker_png[20:24], "big") != 50):
+    raise SystemExit("OBS marker PNG must be the approved 112x50 0.0.1/0.0.2 inactive asset")
+for source_name, destination_name in (
+    ("marker/index.html", "marker/index.html"),
+    ("assets/tip-button-inactive-112x50.png", "assets/tip-button-inactive-112x50.png"),
+):
+    if package_files.get(source_name) != destination_name:
+        raise SystemExit("Friend package is missing OBS marker payload: " + source_name)
+    if '"' + destination_name + '"' not in package_verifier:
+        raise SystemExit("Updater required payload is missing OBS marker asset: " + destination_name)
+for needle in ("marker\\index.html", "assets\\tip-button-inactive-112x50.png"):
+    if needle not in deploy_source:
+        raise SystemExit("Deploy is missing OBS marker payload: " + needle)
+for needle in (
+    'shutil.copytree(ROOT / "marker", RUNTIME / "marker")',
+    'ROOT / "extension" / "assets" / "tip-button-inactive-112x50.png"',
+):
+    if needle not in smoke_prepare:
+        raise SystemExit("Host smoke is missing OBS marker payload/identity check: " + needle)
+for needle in ("def verify_marker()", "verify_marker()", "production_png", "<script", "fetch("):
+    if needle not in package_source:
+        raise SystemExit("Friend package marker verification contract missing: " + needle)
+
+# The adapter supplies only Streamer.bot's connection-0 delegates. The DLL polls
+# synchronously-called CPH raw requests behind one bounded, non-overlapping task.
+for needle in (
+    "return CPH.ObsIsConnected(0);",
+    "return CPH.ObsSendRaw(requestType, data, 0);",
+    "var obsConnected = new Func<bool>(IsObsConnected);",
+    "var obsRaw = new Func<string, string, string>(SendObsRaw);",
+    "handler, log, obsConnected, obsRaw });",
+):
+    require(needle, "OBS connection-0 layout delegate " + needle)
+if SOURCE.count("CPH.ObsSendRaw(") != 1 or SOURCE.count("CPH.ObsIsConnected(0)") != 1:
+    raise SystemExit("OBS layout must have exactly one connection-0 connected/raw adapter path")
+for needle in (
+    "private const int ObsUpdateTimeoutMilliseconds = 250;",
+    "private Task<bool> _obsUpdate;",
+    "if (_obsUpdate == null) _obsUpdate = _obsLayout.TryUpdateAsync();",
+    "Task.Delay(TimeSpan.FromMilliseconds(ObsUpdateTimeoutMilliseconds), cancellationToken)",
+    "Task.WhenAny(update, timeout)",
+    "if (!ReferenceEquals(completed, update)) return;",
+    "if (!ReferenceEquals(_obsUpdate, update)) return;",
+    "_obsUpdate = null;",
+    "await PollObsLayoutAsync(null, null, _dispose.Token)",
+    "await PollObsLayoutAsync(socket, null, cancellationToken)",
+    "Task.Delay(TimeSpan.FromSeconds(1), cancellationToken)",
+    "Task.Delay(TimeSpan.FromSeconds(1), _dispose.Token)",
+):
+    if needle not in EXTENSION_CORE:
+        raise SystemExit("Bounded/non-overlapping online+offline OBS polling contract missing: " + needle)
+poll_obs = EXTENSION_CORE.split("private async Task PollObsLayoutAsync", 1)[1].split(
+    "private Task SendCachedLayoutAsync", 1)[0]
+if (poll_obs.find("lock (_sync)") > poll_obs.find("if (_obsUpdate == null)")
+        or poll_obs.find("Task.WhenAny(update, timeout)") < 0
+        or "_obsUpdate.Wait" in poll_obs or "_obsUpdate.GetAwaiter" in poll_obs):
+    raise SystemExit("OBS polling must lock task creation, time out without awaiting an abandoned raw call")
+bridge_dispose = EXTENSION_CORE.split("public void Dispose()", 1)[1]
+for needle in ("_disposed = true;", "_dispose.Cancel();", "worker.GetAwaiter().GetResult()", "_sendLock.Dispose();"):
+    if needle not in bridge_dispose:
+        raise SystemExit("Extension dispose must cancel/await only the worker and release shared locks: " + needle)
+if "_obsUpdate" in bridge_dispose:
+    raise SystemExit("Dispose must never wait on an abandoned OBS update task")
+if obs_layout.count("Task.Run(") != 1 or "return Task.Run(() => TryUpdate());" not in obs_layout:
+    raise SystemExit("OBS reader must isolate its one synchronous raw snapshot in TryUpdateAsync")
+
+# OBS geometry is accepted only from one real TipButton browser source with an
+# unrotated/uncropped top-left transform fully inside the base canvas.
+for needle in (
+    'internal const string SourceName = "TipButton";',
+    "private const int MaximumRawCharacters = 1024 * 1024;",
+    "if (!_isConnected()) return false;",
+    'Read<ObsVideoSettings>("GetVideoSettings", "{}")',
+    'Read<ObsCurrentScene>("GetCurrentProgramScene", "{}")',
+    'Read<ObsSceneItems>("GetSceneItemList", sceneRequest)',
+    "FindExactlyOneMarker(items)",
+    'Read<ObsTransformResponse>("GetSceneItemTransform", transformRequest)',
+    'string.Equals(found.InputKind, "browser_source", StringComparison.Ordinal)',
+    "if (found != null) return null;",
+    "transform.Alignment != 5", "transform.Rotation != 0",
+    "transform.CropBottom != 0", "transform.CropLeft != 0",
+    "transform.CropRight != 0", "transform.CropTop != 0",
+    'transform.BoundsType, "OBS_BOUNDS_NONE", StringComparison.Ordinal',
+    "PositiveFinite(transform.ScaleX)", "PositiveFinite(transform.ScaleY)",
+    "Finite(transform.PositionX)", "Finite(transform.PositionY)",
+    "transform.PositionX < 0 || transform.PositionY < 0",
+    "transform.Width > video.BaseWidth || transform.Height > video.BaseHeight",
+    "transform.PositionX > video.BaseWidth - transform.Width",
+    "transform.PositionY > video.BaseHeight - transform.Height",
+    "Canonical(transform.PositionX / video.BaseWidth)",
+    "Canonical(transform.PositionY / video.BaseHeight)",
+    "Canonical(transform.Width / video.BaseWidth)",
+    "Canonical(transform.Height / video.BaseHeight)",
+    "Math.Round(value, 12, MidpointRounding.AwayFromZero)",
+    "x + width > 1 || y + height > 1",
+    "_current.SameGeometry(candidate)",
+    "Math.Max(1, _clock.UtcNow.ToUnixTimeMilliseconds())",
+    "previous == long.MaxValue ? long.MaxValue : Math.Max(now, previous + 1)",
+    "raw.Length > MaximumRawCharacters",
+):
+    if needle not in obs_layout:
+        raise SystemExit("OBS marker discovery/geometry/canonical revision contract missing: " + needle)
+
+# A valid cached snapshot is sent immediately after every reconnect. Layout and
+# tip_result payloads share the existing single WebSocket send serialization.
+run_bridge = EXTENSION_CORE.split("private async Task RunAsync()", 1)[1].split(
+    "private async Task DelayBeforeReconnectAsync", 1)[0]
+reconnect_order = [run_bridge.find(needle) for needle in (
+    "await PollObsLayoutAsync(null, null, _dispose.Token)",
+    "await socket.ConnectAsync(_endpoint, _dispose.Token)",
+    "await SendCachedLayoutAsync(socket, _dispose.Token)",
+    "await ReceiveAsync(socket, _dispose.Token)",
+)]
+if -1 in reconnect_order or reconnect_order != sorted(reconnect_order):
+    raise SystemExit("Reconnect must poll offline and send cached layout after connect before receive")
+for needle in (
+    "ExtensionLayout layout = _obsLayout.Current;",
+    "if (layout == null) return;",
+    "byte[] payload = SerializeLayout(layout);",
+    "await SendPayloadAsync(payload, send, cancellationToken)",
+    "await _sendLock.WaitAsync(cancellationToken)",
+    "_sendLock.Release();",
+    "if (IsDisposed() || _dispose.IsCancellationRequested) return;",
+):
+    if needle not in EXTENSION_CORE:
+        raise SystemExit("Cached layout/shared sendLock/dispose contract missing: " + needle)
+if EXTENSION_CORE.count("socket.SendAsync(") != 1 or EXTENSION_CORE.count("_sendLock.WaitAsync(") != 1:
+    raise SystemExit("All tip/layout WebSocket sends must pass through the one shared sendLock")
+
+# EBS layout reads accept linked, unlinked and anonymous Twitch JWTs without
+# weakening the linked-only status/tip identity used by the legacy API.
+ebs_auth = (ROOT / "ebs" / "auth.py").read_text(encoding="utf-8-sig")
+ebs_app = (ROOT / "ebs" / "app.py").read_text(encoding="utf-8-sig")
+ebs_layout = (ROOT / "ebs" / "layout.py").read_text(encoding="utf-8-sig")
+ebs_pubsub = (ROOT / "ebs" / "pubsub.py").read_text(encoding="utf-8-sig")
+layout_auth = ebs_auth.split("async def layout_viewer_identity(", 1)[1].split(
+    "async def authenticate_tipbot(", 1)[0]
+for needle in (
+    "token = _bearer_token(authorization)", "jwt.decode(", "algorithms=[\"HS256\"]",
+    'options={"require": ["exp", "channel_id", "opaque_user_id"]}',
+    "channel_id.isascii()", "channel_id.isdigit()", "len(opaque_user_id) < 2",
+    'opaque_user_id[0] not in {"A", "U"}', "return LayoutViewerIdentity(channel_id, opaque_user_id)",
+):
+    if needle not in layout_auth:
+        raise SystemExit("Anonymous read-only layout Twitch JWT contract missing: " + needle)
+if re.search(r"(?<![A-Za-z0-9_])user_id(?![A-Za-z0-9_])", layout_auth):
+    raise SystemExit("Layout JWT auth must not require a linked user_id")
+for needle in (
+    "identity: ViewerIdentity = Depends(viewer_identity)",
+    'raise HTTPException(status_code=401, detail="unlinked_identity")',
+):
+    if needle not in ebs_auth + ebs_app:
+        raise SystemExit("Legacy linked-only status/tip identity must remain intact: " + needle)
+layout_endpoint = ebs_app.split('@application.get("/api/layout")', 1)[1].split(
+    '@application.post("/api/tip")', 1)[0]
+for needle in (
+    "identity: LayoutViewerIdentity = Depends(layout_viewer_identity)",
+    'response.headers["Cache-Control"] = "no-store"',
+    "application.state.hub.layout_for(identity.channel_id).as_dict()",
+):
+    if needle not in layout_endpoint:
+        raise SystemExit("Read-only GET /api/layout/default/no-store contract missing: " + needle)
+if ebs_app.count('"/api/layout"') != 1 or '@application.post("/api/layout")' in ebs_app:
+    raise SystemExit("Viewer layout API must be exactly one authenticated read-only GET endpoint")
+for needle in (
+    "MAX_SAFE_INTEGER = 2**53 - 1",
+    '_LAYOUT_FIELDS = frozenset({"type", "x", "y", "width", "height", "revision"})',
+    "x=40 / 1920", "y=6 / 1080", "width=112 / 1920", "height=50 / 1080", "revision=0",
+    "set(message) != _LAYOUT_FIELDS", 'message.get("type") != "layout"',
+    "isinstance(value, bool) or not isinstance(value, (int, float))",
+    "number = float(value)", "except (OverflowError, ValueError):", "math.isfinite(number)",
+    "isinstance(revision, bool)", "not isinstance(revision, int)",
+    "not 1 <= revision <= MAX_SAFE_INTEGER",
+    "not 0 <= x <= 1 or not 0 <= y <= 1",
+    "not 0 < width <= 1 or not 0 < height <= 1",
+    "if x + width > 1 or y + height > 1:",
+):
+    if needle not in ebs_layout:
+        raise SystemExit("EBS default/strict giant-number-safe layout parser contract missing: " + needle)
+for needle in (
+    "if len(raw) > 4096:", "message = json.loads(raw)",
+    "except (json.JSONDecodeError, TypeError):", "new_layout = parse_layout(message)",
+    "if new_layout is None:", "accepted = await application.state.hub.receive_layout(",
+    "if accepted is not None:", "await application.state.pubsub.publish(channel_id, accepted)",
+):
+    if needle not in ebs_app:
+        raise SystemExit("Bounded local-WSS layout parsing/publishing contract missing: " + needle)
+for needle in (
+    "return self._layouts.get(channel_id, DEFAULT_LAYOUT)",
+    "if self._connections.get(channel_id) is not websocket:",
+    "previous_candidate = self._layout_candidate_revisions.get(websocket)",
+    "if layout.revision < previous_candidate:", "if layout.revision == previous_candidate:",
+    "effective_revision = max(layout.revision, current.revision + 1)",
+    "self._layout_candidate_revisions[websocket] = layout.revision",
+    "self._layout_candidate_revisions.pop(websocket, None)",
+):
+    if needle not in ebs_hub:
+        raise SystemExit("Current-connection layout dedupe/revision rebasing contract missing: " + needle)
+
+# Twitch PubSub uses a short-lived broadcast JWT, one latest-value slot per
+# channel, global 1.05 s pacing, capped 429 handling and bounded retry scheduling.
+for needle in (
+    'PUBSUB_URL = "https://api.twitch.tv/helix/extensions/pubsub"',
+    "PUBSUB_MIN_INTERVAL_SECONDS = 1.05", "PUBSUB_RETRY_BACKOFF_SECONDS = 0.25",
+    "PUBSUB_RETRY_DELAY_SECONDS = 30.0", "PUBSUB_MAX_429_ATTEMPTS = 3",
+    "PUBSUB_MAX_429_DELAY_SECONDS = 5.0", "PUBSUB_MAX_SCHEDULED_RETRIES = 1",
+    "self._pending[channel_id] = _PendingLayout(", "layout=layout,", "due_at=self._monotonic(),",
+    "self._wake.set()", "if channel_id in self._pending:",
+    "remaining = self._min_interval - (self._monotonic() - self._last_attempt_at)",
+    "await self._sleep(remaining + 0.000001)", "self._last_attempt_at = self._monotonic()",
+    '"role": "external"', '"channel_id": channel_id', '"exp": int(self._wall_time()) + 60',
+    '"pubsub_perms": {"send": ["broadcast"]}', 'algorithm="HS256"',
+    '"target": ["broadcast"]', '"broadcaster_id": channel_id', '"is_global_broadcast": False',
+    '"Authorization": "Bearer " + token', '"Client-ID": self._extension_client_id',
+    '"Content-Type": "application/json"', "allow_nan=False",
+    "if response.status_code == 429:", "if response.status_code == 503:",
+    "except httpx.RequestError:", "pending.rate_limit_attempts < PUBSUB_MAX_429_ATTEMPTS",
+    "if result.outcome == \"transient\" and not pending.transient_retried:",
+    "if pending.scheduled_retries_remaining > 0:", "pending.scheduled_retries_remaining -= 1",
+    "pending.due_at = now + PUBSUB_RETRY_DELAY_SECONDS",
+    'response.headers.get("Ratelimit-Reset")', "reset = float(raw_reset)",
+    "if not math.isfinite(reset):", "delay = max(0.0, reset - self._wall_time())",
+    "return min(delay, PUBSUB_MAX_429_DELAY_SECONDS)",
+):
+    if needle not in ebs_pubsub:
+        raise SystemExit("PubSub JWT/latest/1.05s/capped-429/bounded-retry contract missing: " + needle)
+
+# Frontend 0.0.2 moves only the percentage wrapper; the inner button retains
+# approved PNG interaction/pressed transforms and status remains screen-reader-only.
+v002_root = ROOT / "extension" / "v0.0.2"
+v002_js = (v002_root / "js" / "overlay.js").read_text(encoding="utf-8-sig")
+v002_html = (v002_root / "video_overlay.html").read_text(encoding="utf-8-sig")
+v002_css = (v002_root / "css" / "overlay.css").read_text(encoding="utf-8-sig")
+legacy_html = (ROOT / "extension" / "video_overlay.html").read_text(encoding="utf-8-sig")
+legacy_css = (ROOT / "extension" / "css" / "overlay.css").read_text(encoding="utf-8-sig")
+for needle in (
+    'id="tip-layout" class="tip-layout"', 'id="tip-button" class="tip-button"',
+    'id="status" class="sr-only" role="status" aria-live="polite"',
+    'aria-label="Use one tip" aria-describedby="status"',
+):
+    if needle not in v002_html:
+        raise SystemExit("Extension 0.0.2 wrapper/button/screen-reader HTML contract missing: " + needle)
+if 'class="status"' in v002_html or re.search(r"\.status\s*\{", v002_css):
+    raise SystemExit("Extension 0.0.2 must not reintroduce a visible status element/style")
+for needle in ("position: absolute;", "width: 1px;", "height: 1px;", "overflow: hidden;",
+               "clip: rect(0, 0, 0, 0);", "clip-path: inset(50%);", "white-space: nowrap;"):
+    if needle not in v002_css.split(".sr-only", 1)[1]:
+        raise SystemExit("Extension 0.0.2 screen-reader-only status CSS missing: " + needle)
+wrapper_style = re.search(r"\.tip-layout\s*\{(?P<body>[^}]*)\}", v002_css, re.S)
+button_style = re.search(r"\.tip-button\s*\{(?P<body>[^}]*)\}", v002_css, re.S)
+pressed_style = re.search(r"\.tip-button:active:not\(:disabled\)\s*\{(?P<body>[^}]*)\}", v002_css, re.S)
+if wrapper_style is None or button_style is None or pressed_style is None:
+    raise SystemExit("Extension 0.0.2 wrapper/button/pressed CSS blocks are required")
+for needle in ("position: absolute;", "margin: 0;", "padding: 0;", "overflow: visible;", "pointer-events: none;"):
+    if needle not in wrapper_style.group("body"):
+        raise SystemExit("Extension 0.0.2 percentage wrapper CSS contract missing: " + needle)
+for needle in ("width: 100%;", "height: 100%;", "100% 100% no-repeat;", "pointer-events: auto;",
+               "transform: translateY(0);"):
+    if needle not in button_style.group("body"):
+        raise SystemExit("Extension 0.0.2 inner stretched-button CSS contract missing: " + needle)
+if ("transform: translateY(3px);" not in pressed_style.group("body")
+        or "transform:" in wrapper_style.group("body") or "aspect-ratio" in v002_css):
+    raise SystemExit("Pressed translateY(3px) must remain on the inner button, never the wrapper")
+for needle in (
+    "x: 40 / 1920", "y: 6 / 1080", "width: 112 / 1920", "height: 50 / 1080", "revision: 0",
+    "layoutElement.style.left = String(layout.x * 100) + \"%\"",
+    "layoutElement.style.top = String(layout.y * 100) + \"%\"",
+    "layoutElement.style.width = String(layout.width * 100) + \"%\"",
+    "layoutElement.style.height = String(layout.height * 100) + \"%\"",
+    "resetLayout();", "Number.isSafeInteger(value.revision)", "value.revision < 0",
+    "Number.isFinite(value[field])", "value.x + value.width <= 1 && value.y + value.height <= 1",
+    "generation !== channelGeneration", "value.revision <= layoutRevision",
+    'fetch(ebsBaseUrl + "/api/layout"', '"Authorization": "Bearer " + token', 'cache: "no-store"',
+    "acceptLayout(result, generation)", "acceptLayout(JSON.parse(message), channelGeneration)",
+    "const channelChanged = firstAuthorization || nextChannelId !== currentChannelId",
+    "channelGeneration += 1", "latestToken = auth.token", "if (channelChanged)",
+    "loadLayout(auth.token, channelGeneration)",
+):
+    if needle not in v002_js:
+        raise SystemExit("Extension 0.0.2 default/percentage/revision/generation/GET contract missing: " + needle)
+if (v002_js.count('twitch.listen("broadcast"') != 1 or v002_js.count('"/api/layout"') != 1
+        or v002_js.count("loadLayout(auth.token, channelGeneration)") != 1):
+    raise SystemExit("Extension 0.0.2 must have one broadcast listener and one channel-change layout GET")
+listener_index = v002_js.find('twitch.listen("broadcast"')
+authorized_index = v002_js.find("twitch.onAuthorized(function (auth)")
+reset_index = v002_js.find("resetLayout();")
+if not 0 <= reset_index < listener_index < authorized_index:
+    raise SystemExit("Default layout and one global listener must precede authorization callbacks")
+authorized_body = v002_js[authorized_index:]
+if 'twitch.listen("broadcast"' in authorized_body or 'fetch(ebsBaseUrl + "/api/layout"' in authorized_body:
+    raise SystemExit("JWT refresh must not duplicate the listener or inline another layout GET")
+
+# Explicitly pin legacy 0.0.1 behavior and asset identity while 0.0.2 is additive.
+if ('id="status" class="status" role="status" aria-live="polite"' not in legacy_html
+        or ".status {" not in legacy_css or "width: 112px;" not in legacy_css
+        or "height: 50px;" not in legacy_css or "/api/layout" in extension_frontend
+        or 'twitch.listen("broadcast"' in extension_frontend):
+    raise SystemExit("Legacy Extension 0.0.1 visible status/fixed-size/no-layout contract changed")
+for asset_name in (
+    "tip-button-active-112x50.png", "tip-button-inactive-112x50.png", "tip-button-pressed-112x50.png",
+):
+    if ((ROOT / "extension" / "assets" / asset_name).read_bytes()
+            != (v002_root / "assets" / asset_name).read_bytes()):
+        raise SystemExit("Extension 0.0.2 must retain approved 0.0.1 PNG bytes: " + asset_name)
+print("OBS marker route/PNG/package, connection-0 bounded polling, canonical geometry/revision and cached shared-lock sends: OK")
+print("EBS anonymous read-only/default/giant-number-safe/current-connection rebasing and bounded latest-value PubSub contracts: OK")
+print("Extension 0.0.2 screen-reader status, percentage wrapper/default/generation/one GET+listen and legacy 0.0.1 separation: OK")
+
+# Every release uses the same version in VERSION and import metadata; embedded sources
+# and the deterministic SHA-256 are checked independently below.
+expected_import_version = version_text
+if import_document.get("meta", {}).get("version") != expected_import_version:
+    raise SystemExit("tipbot.sb metadata version does not match the approved current/legacy import contract")
 export_sources = {
     "TipBot Code": "TipBotAdapter.cs",
     "TipBot Chat Message": "ChatMessageAction.cs",
     "TipBot Tip Command": "TipCommandAction.cs",
     "TipBot Balance Command": "BalanceCommandAction.cs",
     "TipBot Admin Grant": "AdminGrantAction.cs",
+    "TipBot Block Tips": "BlockTipsAction.cs",
+    "TipBot Unblock Tips": "UnblockTipsAction.cs",
     "TipBot Donation": "DonationAction.cs",
     "TipBot Outbox Retry": "OutboxRetryAction.cs",
     "TipBot Startup": "StartupAction.cs",

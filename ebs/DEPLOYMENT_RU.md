@@ -27,7 +27,7 @@ sudo journalctl -u caddy -n 100 --no-pager
 curl http://127.0.0.1:8080/health
 ```
 
-После изменения Python-кода скопировать изменённые файлы в `/home/tipbot/ebs/app/ebs/` и перезапустить `tipbot-ebs`. После изменения секретов или `channels.json` также требуется restart.
+После изменения Python-кода скопировать изменённые файлы в `/home/tipbot/ebs/app/ebs/`, установить обновлённые runtime requirements через `/home/tipbot/ebs-venv/bin/pip install --requirement /home/tipbot/ebs/app/ebs/requirements.txt` и перезапустить `tipbot-ebs`. После изменения секретов или `channels.json` также требуется restart. Layout API является additive и не меняет прежний tip contract; PubSub использует Client ID из configured origin без нового секрета.
 
 ## Оставшиеся настройки реального канала
 

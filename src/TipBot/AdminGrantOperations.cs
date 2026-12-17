@@ -21,10 +21,12 @@ namespace TipBot
 
             return _database.Write(connection =>
             {
+                int dailyCap = GetAdminSettings(connection).DailyCap;
                 AdminGrantResult duplicate;
                 if (EventStore.TryGet(connection, SqliteDatabase.AdminGrantEvent, eventId, out duplicate))
                 {
                     duplicate.IsDuplicate = true;
+                    duplicate.DailyCap = dailyCap;
                     return duplicate;
                 }
 
@@ -58,6 +60,7 @@ namespace TipBot
                     };
                 }
 
+                result.DailyCap = dailyCap;
                 EventStore.Save(connection, SqliteDatabase.AdminGrantEvent, eventId, result, nowUtc);
                 return result;
             });

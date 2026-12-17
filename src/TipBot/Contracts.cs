@@ -78,7 +78,8 @@ namespace TipBot
         Success,
         UserNotFound,
         NoBalance,
-        Paused
+        Paused,
+        Blocked
     }
 
     public enum DonationOutcome

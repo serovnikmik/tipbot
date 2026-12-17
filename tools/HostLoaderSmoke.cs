@@ -79,6 +79,33 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             || !string.Equals(tipResponse as string, "", StringComparison.Ordinal))
             throw new InvalidOperationException("Successful tip must leave an explicitly empty native response without chat garbage.");
         object overlay = OverlayService(adapter);
+        string markerCache, markerContentType;
+        byte[] markerBytes = RequestBytes((string)Property(overlay, "BaseUrl") + "extension/marker",
+            out markerCache, out markerContentType);
+        string marker = Encoding.UTF8.GetString(markerBytes);
+        if (markerCache != "no-store" || !markerContentType.StartsWith("text/html", StringComparison.Ordinal)
+            || !marker.Contains("opacity:.85") || !marker.Contains("100% 100%")
+            || marker.Contains("<script") || marker.Contains("fetch(") || marker.Contains("Twitch.ext"))
+            throw new InvalidOperationException("Extension marker route violated its exact transparent/no-script contract.");
+        string pngCache, pngContentType;
+        byte[] servedPng = RequestBytes((string)Property(overlay, "BaseUrl")
+            + "assets/tip-button-inactive-112x50.png", out pngCache, out pngContentType);
+        byte[] runtimePng = File.ReadAllBytes(Path.Combine(tipBotRoot, "assets", "tip-button-inactive-112x50.png"));
+        if (pngContentType != "image/png" || !servedPng.SequenceEqual(runtimePng))
+            throw new InvalidOperationException("Extension marker PNG was not served byte-identically.");
+        CPHHost.ObsConnected = true;
+        CPHHost.ObsRawHandler = (requestType, data) => "{\"baseWidth\":1920,\"baseHeight\":1080}";
+        MethodInfo obsConnectedMethod = typeof(CPHInline_TipBotAdapterSmoke).GetMethod(
+            "IsObsConnected", BindingFlags.Instance | BindingFlags.NonPublic);
+        MethodInfo obsRawMethod = typeof(CPHInline_TipBotAdapterSmoke).GetMethod(
+            "SendObsRaw", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (!(bool)obsConnectedMethod.Invoke(adapter, new object[0])
+            || (string)obsRawMethod.Invoke(adapter, new object[] { "GetVideoSettings", "{}" })
+                != "{\"baseWidth\":1920,\"baseHeight\":1080}"
+            || !CPHHost.ObsRawCalls.SequenceEqual(new[] { "GetVideoSettings|{}" }))
+            throw new InvalidOperationException("Adapter did not use the existing OBS connection-0 raw delegates.");
+        CPHHost.ObsConnected = false;
+        CPHHost.ObsRawHandler = null;
         if (CPHHost.AlertExternalIds.Count != 0 || CPHHost.ExecutedMethods.Count != 0)
             throw new InvalidOperationException("Production tip still called DonationAlerts Custom Alerts.");
         object snapshot = Invoke(overlay, "GetQueueSnapshot");
@@ -259,6 +286,29 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         if (balance != "@Smoke_User: 1/3, дополнительных: 16")
             throw new InvalidOperationException("Admin grants/duplicate/role checks changed the wrong balance: " + balance);
 
+        SetDailyCap(tipBot, engine, 5);
+        CPHHost.SetIdentity("smoke-balance-custom-cap");
+        Require(adapter.BalanceCommand(), "BalanceCommand with nondefault daily cap");
+        balance = CPHHost.Messages[CPHHost.Messages.Count - 1];
+        if (balance != "@Smoke_User: 1/5, дополнительных: 16")
+            throw new InvalidOperationException("Balance response did not use the nondefault daily cap: " + balance);
+        CPHHost.SetAdminCommand("smoke-admin-custom-cap", 3, true, "Smoke_User 1");
+        Require(adapter.AdminGrantCommand(), "AdminGrantCommand with nondefault daily cap");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1]
+            != "@Smoke_User: начислено 1 дополнительных типов. теперь 1/5 + 17 типов")
+            throw new InvalidOperationException("Admin grant response did not use the nondefault daily cap: "
+                + CPHHost.Messages[CPHHost.Messages.Count - 1]);
+        SetDailyCap(tipBot, engine, 3);
+        string restoredCustomCapGrant = RequestText(baseUrl + "admin/api/paid?userId=" + smokeUserId
+            + "&delta=-1&requestId=" + Guid.NewGuid().ToString("D"), true);
+        if (!restoredCustomCapGrant.Contains("\"paidBalance\":\"16\""))
+            throw new InvalidOperationException("Nondefault daily-cap test cleanup failed.");
+        CPHHost.SetIdentity("smoke-balance-default-cap-restored");
+        Require(adapter.BalanceCommand(), "BalanceCommand after restoring default daily cap");
+        balance = CPHHost.Messages[CPHHost.Messages.Count - 1];
+        if (balance != "@Smoke_User: 1/3, дополнительных: 16")
+            throw new InvalidOperationException("Default daily cap was not restored: " + balance);
+
         if ((bool)Invoke(overlay, "Complete", new object[] { long.Parse(firstOutboxId) }) != true
             || Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 1)
             throw new InvalidOperationException("Browser-equivalent completion did not remove exactly the completed item.");
@@ -268,6 +318,88 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         Require(adapter.TipCommand(), "TipCommand after resume");
         if (Count(Invoke(overlay, "GetQueueSnapshot"), "Active") != 2)
             throw new InvalidOperationException("Resuming tips did not enqueue a new alert.");
+
+        // Local-only tip blocking uses the same fail-closed role evidence as AdminGrant.
+        int queueBeforeBlock = QueueCount(overlay);
+        CPHHost.SetAdminCommand("smoke-block-viewer", 1, false, "Smoke_User");
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("Viewer passed the tip-block role gate.");
+        CPHHost.DispatchNativeResponse();
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1]
+            != "Команда !остудить доступна только стримеру и модераторам.")
+            throw new InvalidOperationException("Tip-block denied response is unclear.");
+        CPHHost.SetAdminCommand("smoke-block-missing-auth", null, null, "Smoke_User");
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("Missing authorization arguments passed the tip-block gate.");
+        CPHHost.DispatchNativeResponse();
+
+        CPHHost.SetAdminCommand("smoke-block-input0", 3, true, null);
+        CPHHost.Args["input0"] = "Smoke_User";
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("input0 was incorrectly accepted as a tip-block target.");
+        CPHHost.DispatchNativeResponse();
+        if (!CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("Использование: !остудить"))
+            throw new InvalidOperationException("Missing tip-block rawInput/message did not produce usage.");
+        CPHHost.SetAdminCommand("smoke-block-extra-arg", 3, true, "Smoke_User unexpected");
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("Tip-block accepted extra Start-adjusted arguments.");
+        CPHHost.DispatchNativeResponse();
+        CPHHost.SetAdminCommand("smoke-block-no-arg", 3, true, "!остудить");
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("Tip-block accepted a full rawInput command without a target.");
+        CPHHost.DispatchNativeResponse();
+        CPHHost.SetAdminCommand("smoke-block-precedence", 3, true, "@Smoke_User",
+            "!остудитьfake @Smoke_User");
+        if (adapter.BlockTipsCommand())
+            throw new InvalidOperationException("Invalid full message was bypassed by valid tip-block rawInput.");
+        CPHHost.DispatchNativeResponse();
+
+        CPHHost.SetAdminCommand("smoke-block-unknown", 3, true, "unknown_lurker");
+        Require(adapter.BlockTipsCommand(), "unknown local tip-block target");
+        if (!CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("не найден")
+            || !CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("запись не создана автоматически"))
+            throw new InvalidOperationException("Unknown tip-block target did not receive a no-create response.");
+
+        CPHHost.SetChatUser("smoke-twin-chat-1", "223456781", "twin_one", "Двойной");
+        Require(adapter.ProcessChatMessage(), "first ambiguous-name local user");
+        CPHHost.SetChatUser("smoke-twin-chat-2", "223456782", "twin_two", "Двойной");
+        Require(adapter.ProcessChatMessage(), "second ambiguous-name local user");
+        CPHHost.SetAdminCommand("smoke-block-ambiguous", 3, true, "@Двойной");
+        Require(adapter.BlockTipsCommand(), "ambiguous Cyrillic tip-block target");
+        if (!CPHHost.Messages[CPHHost.Messages.Count - 1].Contains("неоднозначно"))
+            throw new InvalidOperationException("Ambiguous Cyrillic target did not receive a clear response.");
+
+        CPHHost.SetAdminCommand("smoke-block-raw-full", 3, true, "!остудить   @SMOKE_USER");
+        Require(adapter.BlockTipsCommand(), "full-command rawInput tip-block parser");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "@Smoke_User: типы заблокированы.")
+            throw new InvalidOperationException("Tip-block success response changed.");
+        messageCount = CPHHost.Messages.Count;
+        Require(adapter.BlockTipsCommand(), "duplicate tip-block msgId");
+        if (CPHHost.Messages.Count != messageCount)
+            throw new InvalidOperationException("Duplicate tip-block msgId produced another confirmation.");
+        CPHHost.SetIdentity("smoke-tip-blocked-0001");
+        Require(adapter.TipCommand(), "blocked chat tip");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "ты типать не можешь"
+            || QueueCount(overlay) != queueBeforeBlock)
+            throw new InvalidOperationException("Blocked chat tip response/no-dispatch contract failed.");
+
+        CPHHost.SetAdminCommand("smoke-unblock-start-adjusted", "3", "true", "  @smoke_user  ");
+        Require(adapter.UnblockTipsCommand(), "Start-adjusted rawInput unblock parser");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "@Smoke_User: типы разблокированы.")
+            throw new InvalidOperationException("Tip-unblock success response changed.");
+        messageCount = CPHHost.Messages.Count;
+        Require(adapter.UnblockTipsCommand(), "duplicate tip-unblock msgId");
+        if (CPHHost.Messages.Count != messageCount)
+            throw new InvalidOperationException("Duplicate tip-unblock msgId produced another confirmation.");
+        CPHHost.SetAdminCommand("smoke-block-full-message", 4, null, "invalid rawInput",
+            "!остудить   @Smoke_User");
+        Require(adapter.BlockTipsCommand(), "full-message tip-block precedence");
+        CPHHost.SetAdminCommand("smoke-unblock-full-message", null, null, null,
+            "!помиловать @SMOKE_USER");
+        CPHHost.Args["isBroadcaster"] = true;
+        Require(adapter.UnblockTipsCommand(), "full-message unblock with Boolean broadcaster authorization");
+        if (QueueCount(overlay) != queueBeforeBlock)
+            throw new InvalidOperationException("Local block/unblock commands created or dispatched a tip alert.");
 
         // Reuse the existing 30-second action for stream-session detection.
         CPHHost.IsStreaming = true;
@@ -331,6 +463,23 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             || QueueCount(overlay) != extensionBaseQueue + 1
             || CPHHost.DirectMessages.Count != directCount)
             throw new InvalidOperationException("Same-key extension idempotency spent twice, duplicated an alert, or emitted chat.");
+
+        CPHHost.SetAdminCommand("smoke-extension-block", 3, true, "@trusted_extension_login");
+        Require(adapter.BlockTipsCommand(), "block known extension user locally");
+        messageCount = CPHHost.Messages.Count;
+        Require(adapter.BlockTipsCommand(), "duplicate extension-user block");
+        if (CPHHost.Messages.Count != messageCount)
+            throw new InvalidOperationException("Duplicate extension-user block emitted another native confirmation.");
+        object extensionBlocked = adapter.HandleExtensionTip(ExtensionCommand(
+            tipBot, "extension-request-blocked-1", extensionChannel, extensionViewer));
+        RequireExtension(extensionBlocked, "blocked", false, "2", "3", "none");
+        if (CPHHost.DirectMessages.Count != directCount + 1
+            || CPHHost.DirectMessages[CPHHost.DirectMessages.Count - 1] != "ты типать не можешь"
+            || QueueCount(overlay) != extensionBaseQueue + 1)
+            throw new InvalidOperationException("Blocked Extension wire outcome/direct-chat/no-dispatch parity failed.");
+        CPHHost.SetAdminCommand("smoke-extension-unblock", 4, null, "!помиловать trusted_extension_login");
+        Require(adapter.UnblockTipsCommand(), "unblock known extension user locally");
+        directCount = CPHHost.DirectMessages.Count;
 
         Invoke(engine, "SetTipsPaused", new object[] { true });
         object extensionPaused = adapter.HandleExtensionTip(ExtensionCommand(
@@ -402,6 +551,23 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         return engine;
     }
 
+    private static byte[] RequestBytes(string url, out string cacheControl, out string contentType)
+    {
+        var request = (HttpWebRequest)WebRequest.Create(url);
+        request.Method = "GET";
+        request.Timeout = 5000;
+        request.Proxy = null;
+        using (var response = (HttpWebResponse)request.GetResponse())
+        using (var input = response.GetResponseStream())
+        using (var buffer = new MemoryStream())
+        {
+            cacheControl = response.Headers["Cache-Control"];
+            contentType = response.ContentType;
+            input.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+    }
+
     private static string RequestText(string url, bool adminPost)
     {
         var request = (HttpWebRequest)WebRequest.Create(url);
@@ -436,6 +602,20 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         if (assigned == null || ((TwitchUserInfoEx)assigned).UserLogin != user.UserLogin
             || ((TwitchUserInfoEx)assigned).UserName != user.UserName)
             throw new InvalidOperationException("Failed to initialize extension identity in the smoke AppDomain.");
+    }
+
+    private static void SetDailyCap(Assembly tipBot, object engine, int dailyCap)
+    {
+        object request = Activator.CreateInstance(tipBot.GetType("TipBot.AdminSettingsRequest", true));
+        SetProperty(request, "RequestId", Guid.NewGuid().ToString("D"));
+        SetProperty(request, "PaidTipsPerUnit", 3);
+        SetProperty(request, "DonationUnitRub", 50);
+        SetProperty(request, "DailyCap", dailyCap);
+        SetProperty(request, "InitialFree", 3);
+        SetProperty(request, "InitialPaid", 3);
+        object result = Invoke(engine, "SetAdminSettings", request);
+        if (!(bool)Property(result, "Ok") || (int)Property(result, "DailyCap") != dailyCap)
+            throw new InvalidOperationException("Daily-cap setup failed: " + dailyCap);
     }
 
     private static object ExtensionCommand(Assembly tipBot, string requestId, string channelId, string viewerId)
@@ -557,11 +737,12 @@ public static class HostLoaderSmoke
             Console.WriteLine("Per-response Info bot/broadcaster guard diagnostics: ready/login, null and sanitized bot exception; exact 1:1 correlation: OK");
             Console.WriteLine("Production local overlay and admin API: enqueue without DA, pause/resume, paid dedupe, completion and Dispose: OK");
             Console.WriteLine("Central public methods and reflection DTO/results: OK");
-            Console.WriteLine("Chat/tip/donation/admin-grant/duplicate/retry/backup and response arguments: OK");
+            Console.WriteLine("Chat/tip/donation/admin-grant/tip-block/duplicate/retry/backup, default/nondefault daily cap and response arguments: OK");
             Console.WriteLine("Successful tip and duplicate admin grant dispatch no empty native response: OK");
         Console.WriteLine("Extension missing/disabled/invalid local config remains offline without breaking startup recovery: OK");
-        Console.WriteLine("Extension trusted identity, 3+3 initialization, success/duplicate/pause/no-balance/error DTOs and direct error chat: OK");
-            Console.WriteLine("Admin authorization: bool/string broadcaster+moderator, role strings, ID match; viewer/missing denied: OK");
+        Console.WriteLine("Extension trusted identity, 3+3 initialization, success/duplicate/blocked/pause/no-balance/error DTOs and direct chat: OK");
+            Console.WriteLine("OBS connection-0 delegates and no-script marker/byte-identical inactive PNG routes: OK");
+            Console.WriteLine("Admin/tip-block authorization, Cyrillic and rawInput/message parsing, no-create unknown/ambiguous targets: OK");
             Console.WriteLine("External network calls: none (local recording stubs; loopback listener lifecycle only)");
             return 0;
         }

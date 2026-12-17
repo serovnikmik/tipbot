@@ -43,7 +43,9 @@ PACKAGE_FILES = {
     "config/extension.local.example.json": "config/extension.local.example.json",
     "overlay/index.html": "overlay/index.html",
     "admin/index.html": "admin/index.html",
+    "marker/index.html": "marker/index.html",
     "assets/tip-frame.png": "assets/tip-frame.png",
+    "assets/tip-button-inactive-112x50.png": "assets/tip-button-inactive-112x50.png",
     "assets/tip-frame-empty.png": "assets/tip-frame-empty.png",
     "assets/rakiyana_avatar_icon.png": "assets/rakiyana_avatar_icon.png",
     "assets/twitch-profile-icon.png": "assets/twitch-profile-icon.png",
@@ -126,6 +128,18 @@ def verify_font() -> None:
         raise SystemExit("Pinned Radiance Light font size or SHA256 mismatch")
 
 
+def verify_marker() -> None:
+    runtime_png = STAGE / "assets" / "tip-button-inactive-112x50.png"
+    production_png = ROOT / "extension" / "assets" / "tip-button-inactive-112x50.png"
+    if runtime_png.read_bytes() != production_png.read_bytes():
+        raise SystemExit("OBS marker PNG differs from the production inactive Extension asset")
+    marker = (STAGE / "marker" / "index.html").read_text(encoding="utf-8")
+    lowered = marker.lower()
+    if ("opacity:.85" not in marker or "100% 100%" not in marker
+            or "<script" in lowered or "fetch(" in lowered or "twitch.ext" in lowered):
+        raise SystemExit("OBS marker HTML violates the inactive/no-script contract")
+
+
 def verify_settings() -> None:
     settings = json.loads((STAGE / "config" / "settings.json").read_text(encoding="utf-8"))
     expected = {
@@ -174,6 +188,7 @@ def validate_staging() -> dict[str, Path]:
     verify_sb_checksums()
     verify_settings()
     verify_font()
+    verify_marker()
     verify_manifest(files)
     return files
 

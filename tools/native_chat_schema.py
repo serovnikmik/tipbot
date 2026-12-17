@@ -9,6 +9,8 @@ RESPONSE_ACTIONS = {
     "TipBot Tip Command",
     "TipBot Balance Command",
     "TipBot Admin Grant",
+    "TipBot Block Tips",
+    "TipBot Unblock Tips",
 }
 
 

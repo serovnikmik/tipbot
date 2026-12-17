@@ -27,7 +27,10 @@ public sealed class CPHHost
     public static readonly List<string> AlertExternalIds = new List<string>();
     public static readonly List<string> AlertHeaders = new List<string>();
     public static readonly List<string> ExecutedMethods = new List<string>();
+    public static readonly List<string> ObsRawCalls = new List<string>();
     public static bool IsStreaming = true;
+    public static bool ObsConnected;
+    public static Func<string, string, string> ObsRawHandler;
     public static bool AcceptCustomAlert = true;
     public static int BotReadCount;
     public static int BroadcasterReadCount;
@@ -46,7 +49,10 @@ public sealed class CPHHost
         AlertExternalIds.Clear();
         AlertHeaders.Clear();
         ExecutedMethods.Clear();
+        ObsRawCalls.Clear();
         IsStreaming = true;
+        ObsConnected = false;
+        ObsRawHandler = null;
         AcceptCustomAlert = true;
         BotReadCount = 0;
         BroadcasterReadCount = 0;
@@ -59,11 +65,16 @@ public sealed class CPHHost
 
     public static void SetIdentity(string eventId)
     {
+        SetChatUser(eventId, "123456789", "smoke_user", "Smoke_User");
+    }
+
+    public static void SetChatUser(string eventId, string userId, string login, string displayName)
+    {
         Args.Clear();
         Args["msgId"] = eventId;
-        Args["userId"] = "123456789";
-        Args["userName"] = "smoke_user";
-        Args["user"] = "Smoke_User";
+        Args["userId"] = userId;
+        Args["userName"] = login;
+        Args["user"] = displayName;
     }
 
     public static void SetAdminCommand(string eventId, object role, object isModerator,
@@ -123,6 +134,17 @@ public sealed class CPHHost
     {
         if (connection != 0) throw new ArgumentOutOfRangeException("connection");
         return IsStreaming;
+    }
+    public bool ObsIsConnected(int connection = 0)
+    {
+        if (connection != 0) throw new ArgumentOutOfRangeException("connection");
+        return ObsConnected;
+    }
+    public string ObsSendRaw(string requestType, string data, int connection = 0)
+    {
+        if (connection != 0) throw new ArgumentOutOfRangeException("connection");
+        ObsRawCalls.Add(requestType + "|" + data);
+        return ObsRawHandler == null ? "{}" : ObsRawHandler(requestType, data);
     }
     public bool TryGetArg<T>(string name, out T value)
     {

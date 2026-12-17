@@ -84,15 +84,18 @@ namespace TipBot
             displayName = displayName.Trim();
             string normalizedLogin = Guard.NormalizeName(login);
             string normalizedDisplayName = Guard.NormalizeName(displayName);
+            AdminSettingsInfo settings = GetAdminSettings(connection);
             UserRecord user = UserStore.FindById(connection, id);
 
             if (user == null)
             {
                 UserStore.Insert(connection, id, login, displayName, normalizedLogin, normalizedDisplayName,
-                    3, 3, nowUtc, chatColor);
-                InsertDailyGrant(connection, id, localDate, "initial", 3, nowUtc);
-                EventStore.AddLedger(connection, id, eventType + "-initial", eventKey, 3, 3, "initial", nowUtc);
-                return ChatResult(id, localDate, ChatOutcome.Created, 3, 3, 3);
+                    settings.InitialFree, settings.InitialPaid, nowUtc, chatColor);
+                InsertDailyGrant(connection, id, localDate, "initial", settings.InitialFree, nowUtc);
+                EventStore.AddLedger(connection, id, eventType + "-initial", eventKey,
+                    settings.InitialFree, settings.InitialPaid, "initial", nowUtc);
+                return ChatResult(id, localDate, ChatOutcome.Created,
+                    settings.InitialFree, settings.InitialFree, settings.InitialPaid);
             }
 
             UserStore.UpdateIdentity(connection, id, login, displayName, normalizedLogin, normalizedDisplayName, nowUtc, chatColor);
@@ -104,15 +107,17 @@ namespace TipBot
             if (alreadyProcessed)
                 return ChatResult(id, localDate, ChatOutcome.AlreadyProcessed, 0, user.FreeBalance, user.PaidBalance);
 
-            int granted = user.FreeBalance < _settings.FreeBalanceCap ? 1 : 0;
+            int granted = user.FreeBalance >= settings.DailyCap
+                ? 0
+                : (int)Math.Min(settings.DailyGrant, settings.DailyCap - user.FreeBalance);
             InsertDailyGrant(connection, id, localDate, "daily", granted, nowUtc);
-            if (granted == 1)
+            if (granted > 0)
             {
-                user.FreeBalance++;
+                user.FreeBalance += granted;
                 UserStore.UpdateBalances(connection, id, user.FreeBalance, user.PaidBalance, nowUtc);
-                EventStore.AddLedger(connection, id, eventType + "-daily", eventKey, 1, 0, "daily", nowUtc);
+                EventStore.AddLedger(connection, id, eventType + "-daily", eventKey, granted, 0, "daily", nowUtc);
             }
-            return ChatResult(id, localDate, granted == 1 ? ChatOutcome.DailyGranted : ChatOutcome.DailyCapReached,
+            return ChatResult(id, localDate, granted > 0 ? ChatOutcome.DailyGranted : ChatOutcome.DailyCapReached,
                 granted, user.FreeBalance, user.PaidBalance);
         }
 

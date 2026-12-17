@@ -28,7 +28,10 @@ shutil.copyfile(ROOT / "config" / "extension.local.example.json",
                 RUNTIME / "config" / "extension.local.example.json")
 shutil.copytree(ROOT / "overlay", RUNTIME / "overlay")
 shutil.copytree(ROOT / "admin", RUNTIME / "admin")
+shutil.copytree(ROOT / "marker", RUNTIME / "marker")
 shutil.copytree(ROOT / "assets", RUNTIME / "assets")
+assert (RUNTIME / "assets" / "tip-button-inactive-112x50.png").read_bytes() == (
+    ROOT / "extension" / "assets" / "tip-button-inactive-112x50.png").read_bytes()
 
 source = (ROOT / "streamerbot" / "TipBotAdapter.cs").read_text(encoding="utf-8-sig")
 app_root_line = "private static readonly string AppRoot = ResolveAppRoot();"

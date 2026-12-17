@@ -41,7 +41,7 @@ namespace TipBot.Tests
         }
 
         [Test]
-        public void VersionTwoRowsSurviveAdditiveVersionFiveMigrationAndReopen()
+        public void VersionTwoRowsSurviveAdditiveVersionSixMigrationAndReopen()
         {
             Chat();
             Donate("v2-donation", 100);
@@ -63,14 +63,16 @@ FROM daily_grants;
 DROP TABLE daily_grants;
 ALTER TABLE daily_grants_old RENAME TO daily_grants;
 ALTER TABLE users DROP COLUMN admin_note;
-DELETE FROM schema_migrations WHERE version IN (3, 4, 5);
+ALTER TABLE users DROP COLUMN tip_blocked;
+DROP INDEX ix_ledger_user_event_id;
+DELETE FROM schema_migrations WHERE version IN (3, 4, 5, 6, 7, 8);
 PRAGMA user_version = 2;");
 
             Engine = CreateEngine();
             Engine = CreateEngine();
 
-            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(5, Count("schema_migrations"));
+            Assert.AreEqual(8, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(8, Count("schema_migrations"));
             Assert.AreEqual(1, Count("users"));
             Assert.AreEqual(9, Engine.GetBalances("100").PaidBalance);
             Assert.AreEqual("0", Scalar("SELECT value FROM app_state WHERE key = 'tips_paused';"));
@@ -356,6 +358,8 @@ PRAGMA user_version = 2;");
             Assert.AreEqual(2, snapshot.RecentTips.Count);
             Assert.AreEqual("First", snapshot.RecentTips[0].DisplayName);
             Assert.AreEqual("Second", snapshot.RecentTips[1].DisplayName);
+            Assert.AreEqual("pending", snapshot.RecentTips[0].OutboxStatus);
+            Assert.AreEqual("pending", snapshot.RecentTips[1].OutboxStatus);
             Assert.AreEqual(Scalar("SELECT created_utc FROM ledger WHERE event_type = 'tip' AND event_key = 'recent-first-again';"),
                 snapshot.RecentTips[0].CreatedUtc);
             StringAssert.EndsWith("Z", snapshot.RecentTips[0].CreatedUtc);

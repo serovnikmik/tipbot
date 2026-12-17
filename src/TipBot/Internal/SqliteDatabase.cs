@@ -13,7 +13,10 @@ namespace TipBot.Internal
         internal const string DonationEvent = "donation";
         internal const string AdminGrantEvent = "admin-grant";
         internal const string AdminPanelAdjustEvent = "admin-panel-adjust";
+        internal const string AdminPanelDailyEvent = "admin-panel-daily";
         internal const string AdminPanelNoteEvent = "admin-panel-note";
+        internal const string AdminPanelSettingsEvent = "admin-panel-settings";
+        internal const string UserTipBlockEvent = "user-tip-block";
 
         private readonly string _connectionString;
         private readonly int _busyTimeoutMilliseconds;

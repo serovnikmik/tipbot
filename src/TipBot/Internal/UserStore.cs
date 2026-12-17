@@ -13,6 +13,7 @@ namespace TipBot.Internal
         internal long PaidBalance;
         internal string ChatColor;
         internal string Note;
+        internal bool TipBlocked;
     }
 
     internal static class UserStore
@@ -20,7 +21,7 @@ namespace TipBot.Internal
         internal static UserRecord FindById(SQLiteConnection connection, string twitchUserId)
         {
             using (SQLiteCommand command = SqliteDatabase.Command(connection,
-                "SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note FROM users WHERE twitch_user_id = $id;"))
+                "SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note, tip_blocked FROM users WHERE twitch_user_id = $id;"))
             {
                 command.Parameters.AddWithValue("$id", twitchUserId);
                 using (SQLiteDataReader reader = command.ExecuteReader())
@@ -34,11 +35,45 @@ namespace TipBot.Internal
         {
             var users = new List<UserRecord>();
             using (SQLiteCommand command = SqliteDatabase.Command(connection,
-                @"SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note
+                @"SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note, tip_blocked
                   FROM users WHERE normalized_login = $name OR normalized_display_name = $name
                   ORDER BY twitch_user_id;"))
             {
                 command.Parameters.AddWithValue("$name", normalizedName);
+                using (SQLiteDataReader reader = command.ExecuteReader())
+                {
+                    while (reader.Read()) users.Add(ReadUser(reader));
+                }
+            }
+            return users;
+        }
+
+        internal static List<UserRecord> FindAll(SQLiteConnection connection)
+        {
+            return FindUsers(connection,
+                @"SELECT users.twitch_user_id, users.login, users.display_name, users.free_balance, users.paid_balance,
+                         users.chat_color, users.admin_note, users.tip_blocked,
+                         (SELECT MAX(ledger.ledger_id) FROM ledger
+                          WHERE ledger.twitch_user_id = users.twitch_user_id AND ledger.event_type = 'tip') AS last_tip_ledger_id
+                  FROM users
+                  ORDER BY last_tip_ledger_id IS NULL, last_tip_ledger_id DESC,
+                           users.normalized_display_name, users.normalized_login, users.twitch_user_id;");
+        }
+
+        internal static List<UserRecord> FindWithFreeBalanceAbove(SQLiteConnection connection, long cap)
+        {
+            return FindUsers(connection,
+                @"SELECT twitch_user_id, login, display_name, free_balance, paid_balance, chat_color, admin_note, tip_blocked
+                  FROM users WHERE free_balance > $cap ORDER BY twitch_user_id;",
+                SqliteDatabase.Parameter("$cap", cap));
+        }
+
+        private static List<UserRecord> FindUsers(SQLiteConnection connection, string sql, params SQLiteParameter[] parameters)
+        {
+            var users = new List<UserRecord>();
+            using (SQLiteCommand command = SqliteDatabase.Command(connection, sql))
+            {
+                if (parameters != null) command.Parameters.AddRange(parameters);
                 using (SQLiteDataReader reader = command.ExecuteReader())
                 {
                     while (reader.Read()) users.Add(ReadUser(reader));
@@ -103,6 +138,14 @@ WHERE twitch_user_id = $id;",
                 SqliteDatabase.Parameter("$id", id));
         }
 
+        internal static void UpdateTipBlocked(SQLiteConnection connection, string id, bool blocked, string nowUtc)
+        {
+            SqliteDatabase.Execute(connection,
+                "UPDATE users SET tip_blocked = $blocked, updated_utc = $now WHERE twitch_user_id = $id;",
+                SqliteDatabase.Parameter("$blocked", blocked ? 1 : 0), SqliteDatabase.Parameter("$now", nowUtc),
+                SqliteDatabase.Parameter("$id", id));
+        }
+
         private static UserRecord ReadUser(SQLiteDataReader reader)
         {
             return new UserRecord
@@ -113,7 +156,8 @@ WHERE twitch_user_id = $id;",
                 FreeBalance = reader.GetInt64(3),
                 PaidBalance = reader.GetInt64(4),
                 ChatColor = reader.IsDBNull(5) ? null : reader.GetString(5),
-                Note = reader.GetString(6)
+                Note = reader.GetString(6),
+                TipBlocked = reader.GetInt64(7) != 0
             };
         }
     }

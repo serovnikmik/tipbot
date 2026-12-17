@@ -24,7 +24,11 @@ namespace TipBot
         public string DonationRevenueRub { get; set; }
         public int PaidTipsPerUnit { get; set; }
         public int DonationUnitRub { get; set; }
+        public int DailyCap { get; set; }
+        public int InitialFree { get; set; }
+        public int InitialPaid { get; set; }
         public string Version { get; set; }
+        public int DailyGrant { get; set; }
     }
 
     public sealed class AdminUserEntry
@@ -35,12 +39,14 @@ namespace TipBot
         public long FreeBalance { get; set; }
         public long PaidBalance { get; set; }
         public string Note { get; set; }
+        public bool TipBlocked { get; set; }
     }
 
     public sealed class AdminRecentTip
     {
         public string DisplayName { get; set; }
         public string CreatedUtc { get; set; }
+        public string OutboxStatus { get; set; }
     }
 
     public sealed class AdminDonationEntry
@@ -59,6 +65,15 @@ namespace TipBot
         public string RequestId { get; set; }
         public string TwitchUserId { get; set; }
         public int Delta { get; set; }
+        public long? Value { get; set; }
+    }
+
+    public sealed class AdminDailyAdjustmentRequest
+    {
+        public string RequestId { get; set; }
+        public string TwitchUserId { get; set; }
+        public int Delta { get; set; }
+        public long? Value { get; set; }
     }
 
     public sealed class AdminUserNoteRequest
@@ -79,6 +94,7 @@ namespace TipBot
         [DataMember(Order = 6)] public long FreeBalance { get; set; }
         [DataMember(Order = 7)] public long PaidBalance { get; set; }
         [DataMember(Order = 8)] public string Note { get; set; }
+        [DataMember(Order = 9)] public bool TipBlocked { get; set; }
     }
 
     public enum AdminUserNoteOutcome
@@ -105,6 +121,28 @@ namespace TipBot
         NoBalance
     }
 
+    [DataContract]
+    public sealed class AdminDailyAdjustmentResult
+    {
+        [DataMember(Order = 1)] public AdminDailyAdjustmentOutcome Outcome { get; set; }
+        [DataMember(Order = 2)] public bool IsDuplicate { get; set; }
+        [DataMember(Order = 3)] public string TwitchUserId { get; set; }
+        [DataMember(Order = 4)] public string Login { get; set; }
+        [DataMember(Order = 5)] public string TargetDisplayName { get; set; }
+        [DataMember(Order = 6)] public long FreeBalance { get; set; }
+        [DataMember(Order = 7)] public long PaidBalance { get; set; }
+        [DataMember(Order = 8)] public string Note { get; set; }
+        [DataMember(Order = 9)] public bool TipBlocked { get; set; }
+    }
+
+    public enum AdminDailyAdjustmentOutcome
+    {
+        Success,
+        UnknownUser,
+        NoBalance,
+        CapReached
+    }
+
     public sealed partial class TipBotEngine
     {
         public AdminPanelSnapshot GetAdminPanelSnapshot(int recentLimit)
@@ -115,13 +153,17 @@ namespace TipBot
 
             return _database.Read(connection =>
             {
-                DonationPricingInfo pricing = GetDonationPricing(connection);
+                AdminSettingsInfo settings = GetAdminSettings(connection);
                 var snapshot = new AdminPanelSnapshot
                 {
                     Paused = GetTipsPaused(connection),
                     Version = TipBotVersion.Current,
-                    PaidTipsPerUnit = pricing.PaidTipsPerUnit,
-                    DonationUnitRub = pricing.DonationUnitRub,
+                    PaidTipsPerUnit = settings.PaidTipsPerUnit,
+                    DonationUnitRub = settings.DonationUnitRub,
+                    DailyCap = settings.DailyCap,
+                    InitialFree = settings.InitialFree,
+                    InitialPaid = settings.InitialPaid,
+                    DailyGrant = settings.DailyGrant,
                     DonationRevenueRub = ReadDonationRevenue(connection),
                     DonationPaidTotal = Convert.ToInt64(SqliteDatabase.Scalar(connection, @"
 SELECT COALESCE(SUM(paid_delta), 0) FROM ledger
@@ -133,28 +175,24 @@ WHERE event_type = 'donation' AND paid_delta > 0
                         .ToString(CultureInfo.InvariantCulture)
                 };
 
-                using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
-SELECT twitch_user_id, login, display_name, free_balance, paid_balance, admin_note FROM users
-ORDER BY normalized_display_name, normalized_login, twitch_user_id;"))
-                using (SQLiteDataReader reader = command.ExecuteReader())
+                foreach (UserRecord user in UserStore.FindAll(connection))
                 {
-                    while (reader.Read())
+                    snapshot.Users.Add(new AdminUserEntry
                     {
-                        snapshot.Users.Add(new AdminUserEntry
-                        {
-                            TwitchUserId = reader.GetString(0),
-                            Login = reader.GetString(1),
-                            DisplayName = reader.GetString(2),
-                            FreeBalance = reader.GetInt64(3),
-                            PaidBalance = reader.GetInt64(4),
-                            Note = reader.GetString(5)
-                        });
-                    }
+                        TwitchUserId = user.TwitchUserId,
+                        Login = user.Login,
+                        DisplayName = user.DisplayName,
+                        FreeBalance = user.FreeBalance,
+                        PaidBalance = user.PaidBalance,
+                        Note = user.Note,
+                        TipBlocked = user.TipBlocked
+                    });
                 }
 
                 using (SQLiteCommand command = SqliteDatabase.Command(connection, @"
-SELECT users.display_name, ledger.created_utc FROM ledger
+SELECT users.display_name, ledger.created_utc, COALESCE(outbox.status, '') FROM ledger
 INNER JOIN users ON users.twitch_user_id = ledger.twitch_user_id
+LEFT JOIN outbox ON outbox.source_event_type = 'tip' AND outbox.source_event_key = ledger.event_key
 WHERE ledger.event_type = 'tip'
 ORDER BY ledger.ledger_id DESC LIMIT $limit;"))
                 {
@@ -166,7 +204,8 @@ ORDER BY ledger.ledger_id DESC LIMIT $limit;"))
                             snapshot.RecentTips.Add(new AdminRecentTip
                             {
                                 DisplayName = reader.GetString(0),
-                                CreatedUtc = reader.GetString(1)
+                                CreatedUtc = reader.GetString(1),
+                                OutboxStatus = reader.GetString(2)
                             });
                         }
                     }
@@ -277,7 +316,8 @@ WHERE donation_id = $id;",
                         TargetDisplayName = user.DisplayName,
                         FreeBalance = user.FreeBalance,
                         PaidBalance = user.PaidBalance,
-                        Note = user.Note
+                        Note = user.Note,
+                        TipBlocked = user.TipBlocked
                     };
                 }
 
@@ -291,7 +331,12 @@ WHERE donation_id = $id;",
             if (request == null) throw new ArgumentNullException("request");
             string requestId = Guard.Required(request.RequestId, "RequestId");
             string userId = Guard.TwitchId(request.TwitchUserId);
-            if (request.Delta != 1 && request.Delta != -1)
+            if (request.Value.HasValue)
+            {
+                if (request.Delta != 0) throw new ArgumentException("Specify either Delta or Value, not both.");
+                if (request.Value.Value < 0) throw new ArgumentOutOfRangeException("Value", "Paid balance cannot be negative.");
+            }
+            else if (request.Delta != 1 && request.Delta != -1)
                 throw new ArgumentOutOfRangeException("Delta", "Paid balance adjustment must be either +1 or -1.");
             string nowUtc = TimeFormat.Utc(_clock.UtcNow);
 
@@ -314,18 +359,22 @@ WHERE donation_id = $id;",
                         TwitchUserId = userId
                     };
                 }
-                else if (request.Delta < 0 && user.PaidBalance == 0)
+                else if (!request.Value.HasValue && request.Delta < 0 && user.PaidBalance == 0)
                 {
                     result = AdjustmentResult(AdminPaidAdjustmentOutcome.NoBalance, user);
                 }
                 else
                 {
-                    if (request.Delta > 0 && user.PaidBalance == long.MaxValue)
+                    long delta = request.Value.HasValue ? request.Value.Value - user.PaidBalance : request.Delta;
+                    if (!request.Value.HasValue && delta > 0 && user.PaidBalance == long.MaxValue)
                         throw new OverflowException("Paid balance overflow.");
-                    user.PaidBalance += request.Delta;
-                    UserStore.UpdateBalances(connection, userId, user.FreeBalance, user.PaidBalance, nowUtc);
-                    EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelAdjustEvent, requestId,
-                        0, request.Delta, SqliteDatabase.AdminPanelAdjustEvent, nowUtc);
+                    if (delta != 0)
+                    {
+                        user.PaidBalance += delta;
+                        UserStore.UpdateBalances(connection, userId, user.FreeBalance, user.PaidBalance, nowUtc);
+                        EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelAdjustEvent, requestId,
+                            0, delta, SqliteDatabase.AdminPanelAdjustEvent, nowUtc);
+                    }
                     result = AdjustmentResult(AdminPaidAdjustmentOutcome.Success, user);
                 }
 
@@ -343,6 +392,90 @@ WHERE donation_id = $id;",
                 TargetDisplayName = user.DisplayName,
                 FreeBalance = user.FreeBalance,
                 PaidBalance = user.PaidBalance
+            };
+        }
+
+        public AdminDailyAdjustmentResult AdjustDailyBalance(AdminDailyAdjustmentRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            string requestId = Guard.Required(request.RequestId, "RequestId");
+            Guid parsedRequestId;
+            if (!string.Equals(request.RequestId, requestId, StringComparison.Ordinal)
+                || !Guid.TryParseExact(requestId, "D", out parsedRequestId))
+                throw new ArgumentException("RequestId must be a canonical UUID.", "RequestId");
+            requestId = parsedRequestId.ToString("D");
+            string userId = Guard.TwitchId(request.TwitchUserId);
+            if (!string.Equals(request.TwitchUserId, userId, StringComparison.Ordinal))
+                throw new ArgumentException("TwitchUserId must be numeric.", "TwitchUserId");
+            foreach (char c in userId)
+                if (c < '0' || c > '9') throw new ArgumentException("TwitchUserId must be numeric.", "TwitchUserId");
+            if (request.Value.HasValue)
+            {
+                if (request.Delta != 0) throw new ArgumentException("Specify either Delta or Value, not both.");
+                if (request.Value.Value < 0) throw new ArgumentOutOfRangeException("Value", "Daily balance cannot be negative.");
+            }
+            else if (request.Delta != 1 && request.Delta != -1)
+                throw new ArgumentOutOfRangeException("Delta", "Daily balance adjustment must be either +1 or -1.");
+            string nowUtc = TimeFormat.Utc(_clock.UtcNow);
+
+            return _database.Write(connection =>
+            {
+                AdminDailyAdjustmentResult duplicate;
+                if (EventStore.TryGet(connection, SqliteDatabase.AdminPanelDailyEvent, requestId, out duplicate))
+                {
+                    duplicate.IsDuplicate = true;
+                    return duplicate;
+                }
+
+                UserRecord user = UserStore.FindById(connection, userId);
+                AdminDailyAdjustmentResult result;
+                if (user == null)
+                {
+                    result = new AdminDailyAdjustmentResult
+                    {
+                        Outcome = AdminDailyAdjustmentOutcome.UnknownUser,
+                        TwitchUserId = userId
+                    };
+                }
+                else if (!request.Value.HasValue && request.Delta < 0 && user.FreeBalance == 0)
+                {
+                    result = DailyAdjustmentResult(AdminDailyAdjustmentOutcome.NoBalance, user);
+                }
+                else if ((request.Value.HasValue && request.Value.Value > GetAdminSettings(connection).DailyCap)
+                    || (!request.Value.HasValue && request.Delta > 0 && user.FreeBalance >= GetAdminSettings(connection).DailyCap))
+                {
+                    result = DailyAdjustmentResult(AdminDailyAdjustmentOutcome.CapReached, user);
+                }
+                else
+                {
+                    long delta = request.Value.HasValue ? request.Value.Value - user.FreeBalance : request.Delta;
+                    if (delta != 0)
+                    {
+                        user.FreeBalance += delta;
+                        UserStore.UpdateBalances(connection, userId, user.FreeBalance, user.PaidBalance, nowUtc);
+                        EventStore.AddLedger(connection, userId, SqliteDatabase.AdminPanelDailyEvent, requestId,
+                            delta, 0, SqliteDatabase.AdminPanelDailyEvent, nowUtc);
+                    }
+                    result = DailyAdjustmentResult(AdminDailyAdjustmentOutcome.Success, user);
+                }
+
+                EventStore.Save(connection, SqliteDatabase.AdminPanelDailyEvent, requestId, result, nowUtc);
+                return result;
+            });
+        }
+
+        private static AdminDailyAdjustmentResult DailyAdjustmentResult(AdminDailyAdjustmentOutcome outcome, UserRecord user)
+        {
+            return new AdminDailyAdjustmentResult
+            {
+                Outcome = outcome,
+                TwitchUserId = user.TwitchUserId,
+                Login = user.Login,
+                TargetDisplayName = user.DisplayName,
+                FreeBalance = user.FreeBalance,
+                PaidBalance = user.PaidBalance,
+                Note = user.Note,
+                TipBlocked = user.TipBlocked
             };
         }
 

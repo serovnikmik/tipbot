@@ -17,6 +17,12 @@ class ViewerIdentity:
     opaque_user_id: str
 
 
+@dataclass(frozen=True)
+class LayoutViewerIdentity:
+    channel_id: str
+    opaque_user_id: str
+
+
 def _bearer_token(authorization: str | None) -> str:
     if not authorization:
         raise HTTPException(status_code=401, detail="missing_bearer_token")
@@ -59,6 +65,38 @@ async def viewer_identity(
         raise HTTPException(status_code=401, detail="unlinked_identity")
 
     return ViewerIdentity(channel_id, user_id, opaque_user_id)
+
+
+async def layout_viewer_identity(
+    request: Request, authorization: str | None = Header(default=None)
+) -> LayoutViewerIdentity:
+    """Read-only layout access for both linked and anonymous Twitch viewers."""
+    token = _bearer_token(authorization)
+    try:
+        claims = jwt.decode(
+            token,
+            request.app.state.settings.decoded_extension_secret(),
+            algorithms=["HS256"],
+            options={"require": ["exp", "channel_id", "opaque_user_id"]},
+        )
+    except jwt.PyJWTError as exc:
+        logging.warning("Twitch layout JWT rejected: invalid_twitch_jwt")
+        raise HTTPException(status_code=401, detail="invalid_twitch_jwt") from exc
+
+    channel_id = claims.get("channel_id")
+    opaque_user_id = claims.get("opaque_user_id")
+    if (
+        not isinstance(channel_id, str)
+        or not channel_id.isascii()
+        or not channel_id.isdigit()
+        or not isinstance(opaque_user_id, str)
+        or len(opaque_user_id) < 2
+        or opaque_user_id[0] not in {"A", "U"}
+    ):
+        logging.warning("Twitch layout JWT rejected: invalid_twitch_jwt")
+        raise HTTPException(status_code=401, detail="invalid_twitch_jwt")
+
+    return LayoutViewerIdentity(channel_id, opaque_user_id)
 
 
 async def authenticate_tipbot(

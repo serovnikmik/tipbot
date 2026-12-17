@@ -36,14 +36,31 @@ namespace TipBot.Tests
             Directory.CreateDirectory(Path.Combine(root, "admin"));
             Directory.CreateDirectory(Path.Combine(root, "assets", "fonts"));
             Directory.CreateDirectory(Path.Combine(root, "assets", "avatars"));
+            Directory.CreateDirectory(Path.Combine(root, "marker"));
             File.WriteAllText(Path.Combine(root, "overlay", "index.html"), "<!doctype html><title>test overlay</title>");
             File.WriteAllText(Path.Combine(root, "admin", "index.html"), "<!doctype html><title>test admin</title>");
             File.WriteAllBytes(Path.Combine(root, "assets", "tip-frame-empty.png"), new byte[] { 1, 2, 3 });
+            File.WriteAllBytes(Path.Combine(root, "assets", "tip-button-inactive-112x50.png"), new byte[] { 7, 8, 9 });
+            File.WriteAllText(Path.Combine(root, "marker", "index.html"),
+                "<!doctype html><style>#marker{background:url('/assets/tip-button-inactive-112x50.png') 0 0/100% 100%;opacity:.85;pointer-events:none}</style><div id=marker></div>",
+                new UTF8Encoding(false));
             File.WriteAllBytes(Path.Combine(root, "assets", "fonts", "radiance-light.otf"), new byte[] { 4, 5, 6 });
             var service = new LocalOverlayService(Engine, root, Path.Combine(root, "assets", "avatars"), resolver, 0);
             _services.Add(service);
             _contentRoots.Add(root);
             return service;
+        }
+
+        private void Execute(string sql, params System.Data.SQLite.SQLiteParameter[] parameters)
+        {
+            var builder = new System.Data.SQLite.SQLiteConnectionStringBuilder { DataSource = DatabasePath, Version = 3, Pooling = false };
+            using (var connection = new System.Data.SQLite.SQLiteConnection(builder.ToString()))
+            using (var command = new System.Data.SQLite.SQLiteCommand(sql, connection))
+            {
+                connection.Open();
+                if (parameters != null) command.Parameters.AddRange(parameters);
+                command.ExecuteNonQuery();
+            }
         }
 
         private OutboxItem Claimed(string eventId = "overlay-tip")
@@ -107,6 +124,38 @@ namespace TipBot.Tests
             LocalOverlayService restarted = Service();
             restarted.Enqueue(recovered, "RAKIYANA");
             Assert.IsTrue(restarted.Complete(recovered.OutboxId));
+        }
+
+        [Test]
+        public void ExtensionMarkerRouteServesExactNoScriptPayloadAndByteIdenticalPng()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            string cache = null;
+            string contentType = null;
+            string marker = Request(service.BaseUrl + "extension/marker", "GET", out HttpStatusCode status,
+                inspect: response => { cache = response.Headers["Cache-Control"]; contentType = response.ContentType; });
+            Assert.AreEqual(HttpStatusCode.OK, status);
+            Assert.AreEqual("no-store", cache);
+            StringAssert.StartsWith("text/html", contentType);
+            StringAssert.Contains("opacity:.85", marker);
+            StringAssert.Contains("100% 100%", marker);
+            StringAssert.Contains("tip-button-inactive-112x50.png", marker);
+            StringAssert.DoesNotContain("<script", marker);
+            StringAssert.DoesNotContain("fetch(", marker);
+            StringAssert.DoesNotContain("Twitch.ext", marker);
+
+            byte[] png = RequestBytes(service.BaseUrl + "assets/tip-button-inactive-112x50.png", "GET",
+                out HttpStatusCode pngStatus);
+            Assert.AreEqual(HttpStatusCode.OK, pngStatus);
+            CollectionAssert.AreEqual(new byte[] { 7, 8, 9 }, png);
+            string allow = null;
+            Request(service.BaseUrl + "extension/marker", "POST", out HttpStatusCode postStatus,
+                inspect: response => allow = response.Headers["Allow"]);
+            Assert.AreEqual(HttpStatusCode.MethodNotAllowed, postStatus);
+            Assert.AreEqual("GET", allow);
+            Request(service.BaseUrl + "extension/marker/", "GET", out HttpStatusCode slashStatus);
+            Assert.AreEqual(HttpStatusCode.NotFound, slashStatus);
         }
 
         [Test]
@@ -183,12 +232,87 @@ namespace TipBot.Tests
             StringAssert.Contains("\"twitchUserId\":\"200\"", json);
             StringAssert.Contains("\"avatarUrl\":\"/assets/twitch-profile-icon.png\"", json);
             StringAssert.Contains("\"recent\":[{\"displayName\":\"User200\",\"createdUtc\":\"", json);
-            StringAssert.Contains("\"displayName\":\"User100\"", json);
+            StringAssert.Contains("Z\",\"status\":\"pending\"},{\"displayName\":\"User100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"donations\":[{\"donationId\":\"admin-donation\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false}],\"donationPaidTotal\":\"6\"", json);
-            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"version\":\"" + TipBotVersion.Current + "\"}", json);
+            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"dailyCap\":3,\"initialFree\":3,\"initialPaid\":3,\"version\":\"" + TipBotVersion.Current + "\",\"dailyGrant\":1}", json);
             Assert.IsFalse(json.Contains("\"PaidBalance\""));
             Assert.IsFalse(json.Contains("\"paidBalance\":6"));
+        }
+
+        [Test]
+        public void AdminSnapshotMapsRecentOutboxStatusesWithoutMutation()
+        {
+            Chat("100", displayName: "Pending");
+            Tip("status-pending", "100");
+            Chat("200", displayName: "Claimed");
+            Tip("status-claimed", "200");
+            Chat("300", displayName: "Acknowledged");
+            Tip("status-acknowledged", "300");
+            Chat("400", displayName: "Dead");
+            Tip("status-dead", "400");
+            Chat("500", displayName: "Missing");
+            Tip("status-missing", "500");
+            Execute("UPDATE outbox SET status = 'claimed' WHERE source_event_type = 'tip' AND source_event_key = 'status-claimed';");
+            Execute("UPDATE outbox SET status = 'acknowledged' WHERE source_event_type = 'tip' AND source_event_key = 'status-acknowledged';");
+            Execute("UPDATE outbox SET status = 'dead' WHERE source_event_type = 'tip' AND source_event_key = 'status-dead';");
+            Execute("DELETE FROM outbox WHERE source_event_type = 'tip' AND source_event_key = 'status-missing';");
+
+            string ledgerBefore = Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT ledger_id || ':' || event_key || ':' || free_delta || ':' || paid_delta AS value
+    FROM ledger ORDER BY ledger_id
+);"));
+            string outboxBefore = Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT outbox_id || ':' || source_event_type || ':' || source_event_key || ':' || status || ':' || attempts || ':' ||
+           COALESCE(claim_token, '') || ':' || COALESCE(claim_until_utc, '') || ':' || updated_utc AS value
+    FROM outbox ORDER BY outbox_id
+);"));
+            string balancesBefore = Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT twitch_user_id || ':' || free_balance || ':' || paid_balance AS value
+    FROM users ORDER BY twitch_user_id
+);"));
+
+            AdminPanelSnapshot core = Engine.GetAdminPanelSnapshot(0);
+            CollectionAssert.AreEqual(new[] { "Missing", "Dead", "Acknowledged", "Claimed", "Pending" },
+                core.RecentTips.Select(tip => tip.DisplayName));
+            CollectionAssert.AreEqual(new[] { "", "dead", "acknowledged", "claimed", "pending" },
+                core.RecentTips.Select(tip => tip.OutboxStatus));
+
+            LocalOverlayService service = Service();
+            service.Start();
+            string json = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode status);
+            Assert.AreEqual(HttpStatusCode.OK, status);
+            AdminSnapshotResponse response = ResultJson.Deserialize<AdminSnapshotResponse>(json);
+            CollectionAssert.AreEqual(core.RecentTips.Select(tip => tip.OutboxStatus),
+                response.Recent.Select(tip => tip.Status));
+            const string createdUtc = "2026-01-01T20:00:00.0000000Z";
+            StringAssert.Contains("{\"displayName\":\"Pending\",\"createdUtc\":\"" + createdUtc + "\",\"status\":\"pending\"}", json);
+            StringAssert.Contains("{\"displayName\":\"Claimed\",\"createdUtc\":\"" + createdUtc + "\",\"status\":\"claimed\"}", json);
+            StringAssert.Contains("{\"displayName\":\"Acknowledged\",\"createdUtc\":\"" + createdUtc + "\",\"status\":\"acknowledged\"}", json);
+            StringAssert.Contains("{\"displayName\":\"Dead\",\"createdUtc\":\"" + createdUtc + "\",\"status\":\"dead\"}", json);
+            StringAssert.Contains("{\"displayName\":\"Missing\",\"createdUtc\":\"" + createdUtc + "\",\"status\":\"\"}", json);
+
+            Assert.AreEqual(ledgerBefore, Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT ledger_id || ':' || event_key || ':' || free_delta || ':' || paid_delta AS value
+    FROM ledger ORDER BY ledger_id
+);")));
+            Assert.AreEqual(outboxBefore, Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT outbox_id || ':' || source_event_type || ':' || source_event_key || ':' || status || ':' || attempts || ':' ||
+           COALESCE(claim_token, '') || ':' || COALESCE(claim_until_utc, '') || ':' || updated_utc AS value
+    FROM outbox ORDER BY outbox_id
+);")));
+            Assert.AreEqual(balancesBefore, Convert.ToString(Scalar(@"
+SELECT GROUP_CONCAT(value, '|') FROM (
+    SELECT twitch_user_id || ':' || free_balance || ':' || paid_balance AS value
+    FROM users ORDER BY twitch_user_id
+);")));
+            Assert.AreEqual(10, Count("ledger"));
+            Assert.AreEqual(4, Count("outbox"));
         }
 
         [Test]
@@ -1003,6 +1127,22 @@ namespace TipBot.Tests
                 request.Headers["X-TipBot-Local"] = "1";
                 if (configure != null) configure(request);
             }, inspect);
+        }
+
+        private static byte[] RequestBytes(string url, string method, out HttpStatusCode status)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(url);
+            request.Method = method;
+            request.Timeout = 5000;
+            request.Proxy = null;
+            using (var response = (HttpWebResponse)request.GetResponse())
+            using (var input = response.GetResponseStream())
+            using (var buffer = new MemoryStream())
+            {
+                status = response.StatusCode;
+                input.CopyTo(buffer);
+                return buffer.ToArray();
+            }
         }
 
         private static string Request(string url, string method, out HttpStatusCode status,

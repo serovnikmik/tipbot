@@ -44,7 +44,7 @@ def unrelated_action(index: int) -> dict:
         "triggers": ([{
             "id": f"fixture-unrelated-trigger-{index}", "type": 777,
             "enabled": True, "payload": {"preserve": index},
-        }] if index <= 3 else []),
+        }] if index <= 4 else []),
         "subActions": [{
             "id": f"fixture-unrelated-code-{index}", "type": 99999,
             "byteCode": "Zml4dHVyZQ==", "references": ["fixture.dll"],
@@ -70,8 +70,8 @@ def fixture_documents() -> tuple[dict, dict]:
             }]
         action["liveMetadata"] = {"preserve": action["name"]}
     actions.extend(unrelated_action(index) for index in range(1, 5))
-    assert len(actions) == 13
-    assert sum(len(a["triggers"]) for a in actions) == 13
+    assert len(actions) == 15
+    assert sum(len(a["triggers"]) for a in actions) == 16
     action_document = {
         "version": 24,
         "actions": actions,
@@ -130,12 +130,12 @@ def main() -> None:
         output = run("apply")
         applied_actions = profile.read_json(actions_path)
         applied_commands = profile.read_json(commands_path)
-        assert len(applied_actions["actions"]) == 14 and len(applied_commands["commands"]) == 8
-        assert sum(len(a["triggers"]) for a in applied_actions["actions"]) == 14
+        assert len(applied_actions["actions"]) == 16 and len(applied_commands["commands"]) == 10
+        assert sum(len(a["triggers"]) for a in applied_actions["actions"]) == 17
         assert applied_actions["actions"][-1] == imported_action
         assert applied_commands["commands"][-1] == imported_command
         assert_original_preserved(applied_actions, applied_commands, original_actions, original_commands)
-        assert len(closed_checks) == 2 and "actions: 13 -> 14" in output
+        assert len(closed_checks) == 2 and "actions: 15 -> 16" in output
         assert settings_path.read_bytes() == original_settings_bytes
         backups = list(root.glob("*.bak"))
         assert len(backups) == 2
@@ -224,7 +224,7 @@ def main() -> None:
         assert remove_backups[0].read_bytes() == applied_command_bytes
 
     print("Disposable direct-Helix profile fixture: PASS")
-    print("13 actions/13 triggers/7 commands -> exactly +1/+1/+1; remove restores original semantic documents")
+    print("15 actions/16 triggers/9 commands -> exactly +1/+1/+1; remove restores original semantic documents")
     print("All unrelated subActions/triggers/timers/queues/root settings and separate settings bytes preserved")
     print("Idempotent apply/remove, exact backups, locked/refusal cases and injected-failure byte rollback: OK")
 

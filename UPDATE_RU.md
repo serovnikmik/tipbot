@@ -24,7 +24,7 @@
 
 Updater сам скачивает и проверяет пакет, закрывает host, делает backup, обновляет TipBot, сохраняет персональную аватарку и перезапускает host. Не закрывайте updater во время работы. Если host не закрылся или update не прошёл health check, используйте созданный backup/журнал.
 
-Проверка выполняется при открытии `/admin` и раз в 6 часов, пока панель открыта. Если release отсутствует, версия та же/старше или GitHub недоступен, иконка серая и неактивная.
+Проверка выполняется при открытии `/admin` и раз в 6 часов, пока панель открыта. Если release отсутствует, версия та же/старше или GitHub недоступен, иконка серая; нажатие запускает повторную проверку. При наличии новой версии она подсвечивается зелёным.
 
 **Первую update-capable версию v1.4.0 нужно один раз установить PowerShell-способом ниже.**
 
@@ -48,7 +48,7 @@ Updater сам скачивает и проверяет пакет, закрыв
 
 Python и повторный Import не нужны. После скрипта останется только повторно заменить свою `rakiyana_avatar_icon.png`, проверить лог и при необходимости перезапустить OBS после запуска Streamer.bot.
 
-Если скрипт сообщил об ошибке, не продолжайте вручную, пока не прочитали причину. Backup будет сохранён в `C:\Streamer.bot-backup-update-<timestamp>`.
+Если скрипт сообщил об ошибке, не продолжайте вручную, пока не прочитали причину. Backup будет сохранён под `C:\TipStreamers.bot\backups`.
 
 ---
 
@@ -58,8 +58,8 @@ Python и повторный Import не нужны. После скрипта �
 
 1. Полностью закройте Streamer.bot.
 2. В отдельное приватное место скопируйте:
-   - `C:\Streamer.bot\data`;
-   - `C:\Streamer.bot\TipBot`.
+   - `C:\TipStreamers.bot\app\data`;
+   - `C:\TipStreamers.bot\app\TipBot`.
 
 Backup содержит токены и личные данные. Не отправляйте его никому и не добавляйте в общий ZIP.
 
@@ -68,7 +68,7 @@ Backup содержит токены и личные данные. Не отпр
 1. Скачайте новый `TipBot-vX.Y.Z-friend-release.zip`.
 2. Распакуйте его в **новую отдельную папку**, например `TipBot-update`.
 3. Не удаляйте старую распакованную папку до завершения проверки.
-4. Не распаковывайте ZIP поверх `C:\Streamer.bot`.
+4. Не распаковывайте ZIP поверх `C:\TipStreamers.bot`.
 
 ## 3. Скопировать новые файлы
 
@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ".\tools\deploy_tipbot.ps1" 
 Дождитесь:
 
 ```text
-TipBot deployed to C:\Streamer.bot\TipBot
+TipBot deployed to C:\TipStreamers.bot\app\TipBot
 ```
 
 Python, Visual Studio и компилятор не нужны.
@@ -112,14 +112,14 @@ Python, Visual Studio и компилятор не нужны.
 Проверьте также:
 
 - TipBot actions используют `TipBot State`, Concurrent выключен;
-- пять TipBot-команд включены;
+- семь TipBot-команд включены: `!tip`, `!тип`, `!t`, `!скокатипов`, `!датьтипы`, `!остудить`, `!помиловать`;
 - `!da_connect` и `!da_start` доступны только Broadcaster, User Permissions пусто;
-- `!датьтипы` доступен только Broadcaster и Moderator.
+- `!датьтипы`, `!остудить` и `!помиловать` доступны только Broadcaster и Moderator.
 
 ## 6. Проверить персонализацию и OBS
 
-1. Откройте `C:\Streamer.bot\TipBot\config\settings.json`: ваш `streamerName` должен сохраниться.
-2. Повторно замените `C:\Streamer.bot\TipBot\assets\rakiyana_avatar_icon.png` своей картинкой.
+1. Откройте `C:\TipStreamers.bot\app\TipBot\config\settings.json`: ваш `streamerName` должен сохраниться.
+2. Повторно замените `C:\TipStreamers.bot\app\TipBot\assets\rakiyana_avatar_icon.png` своей картинкой.
 3. Перезапустите Streamer.bot.
 4. Проверьте:
    - Browser Source `Донат` — ваша DonationAlerts Group 1 URL;
@@ -143,8 +143,8 @@ TipBot initialized from its fixed runtime root
 - `!датьтипы` для известного пользователя;
 - pause и resume;
 - донатную очередь и статистику;
-- вкладку «Цена» — ваше значение из SQLite сохранилось;
-- backup action создаёт копию в `C:\Streamer.bot\TipBot\backups`.
+- вкладку «Настройки» — ваши значения из SQLite сохранились;
+- backup action создаёт копию под `C:\TipStreamers.bot\backups\sqlite`.
 
 Если обновление включает новую схему БД, она применяется автоматически при startup. Не открывайте мигрированную БД старой DLL: для отката восстанавливайте и программу, и соответствующий backup БД.
 

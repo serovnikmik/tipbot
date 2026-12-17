@@ -6,7 +6,7 @@ namespace TipBot.Internal
 {
     internal static class SchemaMigrations
     {
-        private const int CurrentVersion = 5;
+        private const int CurrentVersion = 8;
 
         internal static void Apply(SqliteDatabase database, string nowUtc)
         {
@@ -19,9 +19,52 @@ namespace TipBot.Internal
                 if (version < 3) ApplyVersion3(connection, nowUtc);
                 if (version < 4) ApplyVersion4(connection, nowUtc);
                 if (version < 5) ApplyVersion5(connection, nowUtc);
+                if (version < 6) ApplyVersion6(connection, nowUtc);
+                if (version < 7) ApplyVersion7(connection, nowUtc);
+                if (version < 8) ApplyVersion8(connection, nowUtc);
                 SqliteDatabase.Execute(connection, "PRAGMA user_version = " + CurrentVersion.ToString(CultureInfo.InvariantCulture) + ";");
                 return true;
             });
+        }
+
+        private static void ApplyVersion8(SQLiteConnection connection, string nowUtc)
+        {
+            SqliteDatabase.Execute(connection,
+                "CREATE INDEX IF NOT EXISTS ix_ledger_user_event_id ON ledger(twitch_user_id, event_type, ledger_id);");
+            SqliteDatabase.Execute(connection,
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (8, $now);",
+                SqliteDatabase.Parameter("$now", nowUtc));
+        }
+
+        private static void ApplyVersion7(SQLiteConnection connection, string nowUtc)
+        {
+            const string sql = @"
+CREATE TABLE daily_grants_v7 (
+    twitch_user_id TEXT NOT NULL REFERENCES users(twitch_user_id) ON DELETE CASCADE,
+    local_date TEXT NOT NULL,
+    grant_type TEXT NOT NULL CHECK (grant_type IN ('initial', 'daily')),
+    free_granted INTEGER NOT NULL CHECK (free_granted BETWEEN 0 AND 2147483647),
+    created_utc TEXT NOT NULL,
+    PRIMARY KEY (twitch_user_id, local_date)
+);
+INSERT INTO daily_grants_v7(twitch_user_id, local_date, grant_type, free_granted, created_utc)
+SELECT twitch_user_id, local_date, grant_type, free_granted, created_utc FROM daily_grants;
+DROP TABLE daily_grants;
+ALTER TABLE daily_grants_v7 RENAME TO daily_grants;
+";
+            SqliteDatabase.Execute(connection, sql);
+            SqliteDatabase.Execute(connection,
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (7, $now);",
+                SqliteDatabase.Parameter("$now", nowUtc));
+        }
+
+        private static void ApplyVersion6(SQLiteConnection connection, string nowUtc)
+        {
+            SqliteDatabase.Execute(connection,
+                "ALTER TABLE users ADD COLUMN tip_blocked INTEGER NOT NULL DEFAULT 0 CHECK (tip_blocked IN (0, 1));");
+            SqliteDatabase.Execute(connection,
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_utc) VALUES (6, $now);",
+                SqliteDatabase.Parameter("$now", nowUtc));
         }
 
         private static void ApplyVersion5(SQLiteConnection connection, string nowUtc)

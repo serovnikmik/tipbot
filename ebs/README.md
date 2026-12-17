@@ -10,7 +10,9 @@ The local adapter is intentionally not included here. The parent integration mus
 - `auth.py`: HS256 Twitch JWT and header-only TipBot authentication.
 - `hub.py`: channel registry, one in-flight operation per viewer, replay cache, timeout/disconnect handling.
 - `app.py`: HTTP/WS routes and CORS.
-- `requirements.txt`: fully pinned runtime dependencies.
+- `layout.py`: strict normalized layout parser and immutable 0.0.1-compatible fallback.
+- `pubsub.py`: latest-value Twitch PubSub delivery with bounded retry and per-channel recovery scheduling.
+- `requirements.txt`: fully pinned runtime dependencies, including the Helix HTTP client.
 - `channels.example.json` and `.env.example`: non-secret templates only.
 
 ## Configuration
@@ -21,7 +23,7 @@ Required:
 - `TIPBOT_CHANNELS_FILE`: absolute path to a JSON file shaped like `channels.example.json`. Each key is a numeric Twitch channel ID and each value is a unique long random token for that local TipBot.
 - `TWITCH_EXTENSION_ORIGIN`: `https://<extension-client-id>.ext-twitch.tv`, used as the sole CORS origin.
 
-Optional: `TIP_REQUEST_TIMEOUT_SECONDS` (default `10`) and `TIP_RESULT_TTL_SECONDS` (default `900`). Completed operation outcomes are cached in memory for the TTL. `bot_unavailable` is never cached, so a retry with the same request ID can reach the local TipBot after reconnection; its processed-event store still prevents duplicate spending. Restart the EBS after changing the channel mapping.
+Optional: `TWITCH_EXTENSION_CLIENT_ID` (normally derived from `TWITCH_EXTENSION_ORIGIN`; an explicit value must match), `TIP_REQUEST_TIMEOUT_SECONDS` (default `10`) and `TIP_RESULT_TTL_SECONDS` (default `900`). Completed operation outcomes are cached in memory for the TTL. `bot_unavailable` is never cached, so a retry with the same request ID can reach the local TipBot after reconnection; its processed-event store still prevents duplicate spending. Restart the EBS after changing the channel mapping.
 
 Generate channel tokens locally (for example with `openssl rand -hex 32`), give each channel a different token, and restrict the files:
 
@@ -51,7 +53,14 @@ Local TipBot to EBS:
 {"type":"tip_result","requestId":"01234567-89ab-4def-8123-456789abcdef","outcome":"success"}
 ```
 
-Allowed local outcomes are `success`, `user_not_found`, `no_balance`, `paused`, and `error`. The EBS itself can return `bot_unavailable`; it never converts a timeout/disconnect into success. Invalid/late messages are ignored. A duplicate in-flight request ID shares the original operation, and a completed replay returns its cached outcome without another command. A different request ID from the same busy viewer receives HTTP 409.
+Allowed local outcomes are `success`, `user_not_found`, `no_balance`, `paused`, `blocked`, and `error`. The EBS itself can return `bot_unavailable`; it never converts a timeout/disconnect into success. Invalid/late messages are ignored. A duplicate in-flight request ID shares the original operation, and a completed replay returns its cached outcome without another command. A different request ID from the same busy viewer receives HTTP 409.
+
+### Layout API and PubSub
+
+- `GET /api/layout` accepts a valid Twitch Extension JWT with signature/expiry/channel/opaque A-or-U identity, but does not require linked numeric `user_id`. It returns the last validated layout or the revision-0 fallback with `Cache-Control:no-store`.
+- Local authenticated `/ws/tipbot` connections may send `{"type":"layout","x":...,"y":...,"width":...,"height":...,"revision":...}`. Geometry is normalized to OBS base canvas. Only the current connection can update its channel. New connections are authoritative and revisions are rebased above the current EBS value; stale/conflicting payloads are ignored without disconnecting tips.
+- Valid updates are delivered to viewers through `POST https://api.twitch.tv/helix/extensions/pubsub` using an EBS-signed external JWT and the server-derived Extension Client ID. Delivery coalesces bursts to the latest layout, spaces attempts by at least 1.05 seconds, caps 429 retries/delays and schedules bounded recovery after failures. PubSub failure never changes GET state or tip behavior.
+- Layout is in memory. Disconnect retains the last valid layout; after EBS restart the default is restored until the local TipBot reconnects and publishes its OBS snapshot. No secrets or channel tokens are included in layout messages.
 
 ## Ubuntu 24.04 deployment instructions (do not run as root application)
 

@@ -11,8 +11,9 @@ namespace TipBot
             string id = Guard.TwitchId(twitchUserId);
             return _database.Read(connection =>
             {
+                int dailyCap = GetAdminSettings(connection).DailyCap;
                 UserRecord user = UserStore.FindById(connection, id);
-                if (user == null) return new BalanceResult { Exists = false, TwitchUserId = id };
+                if (user == null) return new BalanceResult { Exists = false, TwitchUserId = id, DailyCap = dailyCap };
                 return new BalanceResult
                 {
                     Exists = true,
@@ -20,7 +21,8 @@ namespace TipBot
                     Login = user.Login,
                     DisplayName = user.DisplayName,
                     FreeBalance = user.FreeBalance,
-                    PaidBalance = user.PaidBalance
+                    PaidBalance = user.PaidBalance,
+                    DailyCap = dailyCap
                 };
             });
         }

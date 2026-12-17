@@ -15,6 +15,7 @@ FORBIDDEN_TYPES = (
     "OutboxClaimResult", "OutboxItem", "OutboxOperationResult", "BackupResult",
     "BalanceResult", "TipResult", "TipOutcome", "ChatResult", "DonationResult",
     "AdminGrantRequest", "AdminGrantResult", "AdminGrantOutcome",
+    "UserTipBlockRequest", "UserTipBlockResult", "UserTipBlockOutcome",
     "ExtensionTipCommand", "ExtensionTipResult", "ExtensionBridge",
     "SQLiteConnection", "SQLiteCommand", "SQLiteParameter", "SQLiteTransaction",
 )

@@ -8,6 +8,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 class ConfigurationError(RuntimeError):
@@ -21,6 +22,7 @@ class Settings:
     request_timeout_seconds: float = 10.0
     result_ttl_seconds: float = 900.0
     extension_origin: str | None = None
+    extension_client_id: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -39,9 +41,14 @@ class Settings:
             ),
             result_ttl_seconds=_positive_float("TIP_RESULT_TTL_SECONDS", "900"),
             extension_origin=_extension_origin(),
+            extension_client_id=os.environ.get(
+                "TWITCH_EXTENSION_CLIENT_ID", ""
+            ).strip()
+            or None,
         )
         if settings.extension_origin is None:
             raise ConfigurationError("TWITCH_EXTENSION_ORIGIN is required")
+        settings.resolved_extension_client_id()
         # Fail at startup rather than on the first viewer request.
         settings.decoded_extension_secret()
         settings.load_channel_tokens()
@@ -57,6 +64,33 @@ class Settings:
         if not decoded:
             raise ConfigurationError("TWITCH_EXTENSION_SECRET must not be empty")
         return decoded
+
+    def resolved_extension_client_id(self) -> str:
+        """Derive the Twitch Client ID from the configured extension origin."""
+        if self.extension_origin is None:
+            raise ConfigurationError("TWITCH_EXTENSION_ORIGIN is required")
+        hostname = urlsplit(self.extension_origin).hostname or ""
+        suffix = ".ext-twitch.tv"
+        if not hostname.endswith(suffix):
+            raise ConfigurationError(
+                "TWITCH_EXTENSION_ORIGIN must be a Twitch extension origin"
+            )
+        derived = hostname[: -len(suffix)]
+        if (
+            not derived
+            or "." in derived
+            or not derived.isascii()
+            or any(character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for character in derived)
+        ):
+            raise ConfigurationError("TWITCH_EXTENSION_ORIGIN has an invalid Client ID")
+        if (
+            self.extension_client_id is not None
+            and self.extension_client_id != derived
+        ):
+            raise ConfigurationError(
+                "TWITCH_EXTENSION_CLIENT_ID must match TWITCH_EXTENSION_ORIGIN"
+            )
+        return derived
 
     def load_channel_tokens(self) -> dict[str, str]:
         try:

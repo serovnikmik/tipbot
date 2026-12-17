@@ -113,6 +113,7 @@ namespace TipBot
     public sealed class ExtensionBridge : IDisposable
     {
         internal const int MaxMessageBytes = 64 * 1024;
+        private const int ObsUpdateTimeoutMilliseconds = 250;
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
         private readonly Uri _endpoint;
@@ -120,15 +121,31 @@ namespace TipBot
         private readonly string _channelToken;
         private readonly Func<object, object> _handler;
         private readonly Action<string> _log;
+        private readonly ObsLayoutReader _obsLayout;
         private readonly object _sync = new object();
         private readonly CancellationTokenSource _dispose = new CancellationTokenSource();
         private readonly SemaphoreSlim _sendLock = new SemaphoreSlim(1, 1);
         private ClientWebSocket _socket;
         private Task _worker;
+        private Task<bool> _obsUpdate;
         private bool _disposed;
 
         public ExtensionBridge(Uri endpoint, string channelId, string channelToken,
             Func<object, object> handler, Action<string> log)
+            : this(endpoint, channelId, channelToken, handler, log, null)
+        {
+        }
+
+        public ExtensionBridge(Uri endpoint, string channelId, string channelToken,
+            Func<object, object> handler, Action<string> log,
+            Func<bool> obsIsConnected, Func<string, string, string> obsSendRaw)
+            : this(endpoint, channelId, channelToken, handler, log,
+                new ObsLayoutReader(obsIsConnected, obsSendRaw, SystemClock.Instance))
+        {
+        }
+
+        internal ExtensionBridge(Uri endpoint, string channelId, string channelToken,
+            Func<object, object> handler, Action<string> log, ObsLayoutReader obsLayout)
         {
             if (endpoint == null || !endpoint.IsAbsoluteUri
                 || !string.Equals(endpoint.Scheme, "wss", StringComparison.OrdinalIgnoreCase))
@@ -142,6 +159,7 @@ namespace TipBot
             _channelToken = channelToken.Trim();
             _handler = handler ?? throw new ArgumentNullException("handler");
             _log = log;
+            _obsLayout = obsLayout;
         }
 
         public void Start()
@@ -164,6 +182,9 @@ namespace TipBot
                 var socket = new ClientWebSocket();
                 try
                 {
+                    // The same worker samples OBS while offline and online. A cached
+                    // snapshot is therefore available immediately after reconnect.
+                    await PollObsLayoutAsync(null, null, _dispose.Token).ConfigureAwait(false);
                     socket.Options.SetRequestHeader("X-Channel-Id", _channelId);
                     socket.Options.SetRequestHeader("Authorization", "Bearer " + _channelToken);
                     await socket.ConnectAsync(_endpoint, _dispose.Token).ConfigureAwait(false);
@@ -177,6 +198,7 @@ namespace TipBot
                         _socket = socket;
                     }
                     reconnectDelaySeconds = 1;
+                    await SendCachedLayoutAsync(socket, _dispose.Token).ConfigureAwait(false);
                     await ReceiveAsync(socket, _dispose.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -201,7 +223,7 @@ namespace TipBot
                 if (_dispose.IsCancellationRequested) return;
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(reconnectDelaySeconds), _dispose.Token).ConfigureAwait(false);
+                    await DelayBeforeReconnectAsync(reconnectDelaySeconds).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -211,39 +233,67 @@ namespace TipBot
             }
         }
 
+        private async Task DelayBeforeReconnectAsync(int reconnectDelaySeconds)
+        {
+            Task reconnectDelay = Task.Delay(TimeSpan.FromSeconds(reconnectDelaySeconds), _dispose.Token);
+            while (!reconnectDelay.IsCompleted)
+            {
+                await PollObsLayoutAsync(null, null, _dispose.Token).ConfigureAwait(false);
+                Task pollDelay = Task.Delay(TimeSpan.FromSeconds(1), _dispose.Token);
+                await Task.WhenAny(reconnectDelay, pollDelay).ConfigureAwait(false);
+            }
+            await reconnectDelay.ConfigureAwait(false);
+        }
+
         private async Task ReceiveAsync(ClientWebSocket socket, CancellationToken cancellationToken)
         {
             byte[] receiveBuffer = new byte[16 * 1024];
+            var message = new ExtensionMessageBuffer();
+            Task<WebSocketReceiveResult> receive = socket.ReceiveAsync(
+                new ArraySegment<byte>(receiveBuffer), cancellationToken);
+            Task pollDelay = Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
             while (!cancellationToken.IsCancellationRequested && socket.State == WebSocketState.Open)
             {
-                var message = new ExtensionMessageBuffer();
-                while (true)
+                Task completed = await Task.WhenAny(receive, pollDelay).ConfigureAwait(false);
+                if (ReferenceEquals(completed, pollDelay))
                 {
-                    WebSocketReceiveResult frame = await socket.ReceiveAsync(
-                        new ArraySegment<byte>(receiveBuffer), cancellationToken).ConfigureAwait(false);
-                    if (frame.MessageType == WebSocketMessageType.Close)
-                    {
-                        if (socket.State == WebSocketState.CloseReceived && !cancellationToken.IsCancellationRequested)
-                            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken).ConfigureAwait(false);
-                        return;
-                    }
+                    await pollDelay.ConfigureAwait(false);
+                    await PollObsLayoutAsync(socket, null, cancellationToken).ConfigureAwait(false);
+                    pollDelay = Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                    continue;
+                }
 
-                    byte[] content;
-                    ExtensionMessageStatus status = message.Add(frame.MessageType,
-                        new ArraySegment<byte>(receiveBuffer, 0, frame.Count), frame.EndOfMessage, out content);
-                    if (status == ExtensionMessageStatus.Incomplete) continue;
-                    if (status == ExtensionMessageStatus.Invalid) break;
+                WebSocketReceiveResult frame = await receive.ConfigureAwait(false);
+                if (frame.MessageType == WebSocketMessageType.Close)
+                {
+                    if (socket.State == WebSocketState.CloseReceived && !cancellationToken.IsCancellationRequested)
+                        await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken).ConfigureAwait(false);
+                    return;
+                }
 
+                byte[] content;
+                ExtensionMessageStatus status = message.Add(frame.MessageType,
+                    new ArraySegment<byte>(receiveBuffer, 0, frame.Count), frame.EndOfMessage, out content);
+                if (status == ExtensionMessageStatus.Text)
+                {
                     ExtensionTipCommand command;
                     if (TryParseCommand(content, _channelId, out command) && !cancellationToken.IsCancellationRequested)
                         await HandleAndSendAsync(socket, command, cancellationToken).ConfigureAwait(false);
-                    break;
                 }
+                if (status != ExtensionMessageStatus.Incomplete) message = new ExtensionMessageBuffer();
+                receive = socket.ReceiveAsync(new ArraySegment<byte>(receiveBuffer), cancellationToken);
             }
         }
 
-        private async Task HandleAndSendAsync(ClientWebSocket socket, ExtensionTipCommand command,
+        private Task HandleAndSendAsync(ClientWebSocket socket, ExtensionTipCommand command,
             CancellationToken cancellationToken)
+        {
+            return HandleAndSendAsync(command, (bytes, token) => SendSocketAsync(socket, bytes, token),
+                cancellationToken);
+        }
+
+        private async Task HandleAndSendAsync(ExtensionTipCommand command,
+            Func<byte[], CancellationToken, Task> send, CancellationToken cancellationToken)
         {
             ExtensionTipResult result;
             try
@@ -266,18 +316,100 @@ namespace TipBot
 
             if (_dispose.IsCancellationRequested) return;
             byte[] payload = SerializeResult(result);
-            if (payload.Length > MaxMessageBytes) throw new InvalidOperationException("Extension result exceeds the frame limit.");
+            await SendPayloadAsync(payload, send, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task PollObsLayoutAsync(ClientWebSocket socket,
+            Func<byte[], CancellationToken, Task> testSend, CancellationToken cancellationToken)
+        {
+            Task<bool> update;
+            lock (_sync)
+            {
+                if (_disposed || _obsLayout == null || cancellationToken.IsCancellationRequested) return;
+                // CPH raw calls are synchronous and cannot be cancelled. Keep one
+                // abandoned call at most; never start an overlapping OBS request.
+                if (_obsUpdate == null) _obsUpdate = _obsLayout.TryUpdateAsync();
+                update = _obsUpdate;
+            }
+
+            Task timeout = Task.Delay(TimeSpan.FromMilliseconds(ObsUpdateTimeoutMilliseconds), cancellationToken);
+            Task completed = await Task.WhenAny(update, timeout).ConfigureAwait(false);
+            if (!ReferenceEquals(completed, update)) return;
+
+            lock (_sync)
+            {
+                if (!ReferenceEquals(_obsUpdate, update)) return;
+                _obsUpdate = null;
+            }
+            bool changed;
+            try { changed = await update.ConfigureAwait(false); }
+            catch { return; } // TryUpdate already isolates OBS failures and raw content.
+            if (!changed || (socket == null && testSend == null)) return;
+            if (testSend != null)
+                await SendCachedLayoutAsync(testSend, cancellationToken).ConfigureAwait(false);
+            else
+                await SendCachedLayoutAsync(socket, cancellationToken).ConfigureAwait(false);
+        }
+
+        private Task SendCachedLayoutAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+        {
+            return SendCachedLayoutAsync((bytes, token) => SendSocketAsync(socket, bytes, token), cancellationToken);
+        }
+
+        private async Task SendCachedLayoutAsync(Func<byte[], CancellationToken, Task> send,
+            CancellationToken cancellationToken)
+        {
+            if (_obsLayout == null || IsDisposed()) return;
+            ExtensionLayout layout = _obsLayout.Current;
+            if (layout == null) return;
+            byte[] payload = SerializeLayout(layout);
+            await SendPayloadAsync(payload, send, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task SendPayloadAsync(byte[] payload, Func<byte[], CancellationToken, Task> send,
+            CancellationToken cancellationToken)
+        {
+            if (payload.Length > MaxMessageBytes) throw new InvalidOperationException("Extension payload exceeds the frame limit.");
             await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (_dispose.IsCancellationRequested) return;
-                await socket.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text,
-                    true, cancellationToken).ConfigureAwait(false);
+                if (IsDisposed() || _dispose.IsCancellationRequested) return;
+                await send(payload, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 _sendLock.Release();
             }
+        }
+
+        private static Task SendSocketAsync(ClientWebSocket socket, byte[] payload, CancellationToken cancellationToken)
+        {
+            return socket.SendAsync(new ArraySegment<byte>(payload), WebSocketMessageType.Text,
+                true, cancellationToken);
+        }
+
+        private bool IsDisposed()
+        {
+            lock (_sync) return _disposed;
+        }
+
+        internal Task HandleCommandForTests(ExtensionTipCommand command,
+            Func<byte[], CancellationToken, Task> send,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return HandleAndSendAsync(command, send, cancellationToken);
+        }
+
+        internal Task PollObsLayoutForTests(Func<byte[], CancellationToken, Task> send,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return PollObsLayoutAsync(null, send, cancellationToken);
+        }
+
+        internal Task SendCachedLayoutForTests(Func<byte[], CancellationToken, Task> send,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return SendCachedLayoutAsync(send, cancellationToken);
         }
 
         internal static bool TryParseCommand(byte[] content, string expectedChannelId, out ExtensionTipCommand command)
@@ -311,9 +443,20 @@ namespace TipBot
         internal static byte[] SerializeResult(ExtensionTipResult result)
         {
             if (result == null) throw new ArgumentNullException("result");
+            return SerializeDto(result);
+        }
+
+        internal static byte[] SerializeLayout(ExtensionLayout layout)
+        {
+            if (layout == null) throw new ArgumentNullException("layout");
+            return SerializeDto(layout);
+        }
+
+        private static byte[] SerializeDto<T>(T value)
+        {
             using (var stream = new MemoryStream())
             {
-                new DataContractJsonSerializer(typeof(ExtensionTipResult)).WriteObject(stream, result);
+                new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value);
                 return stream.ToArray();
             }
         }

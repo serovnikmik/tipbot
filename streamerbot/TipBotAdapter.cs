@@ -144,7 +144,7 @@ public class CPHInline
             if (directChat) SendExtensionChat(response);
             else SendChat(response);
         }
-        if (outcome == "Paused" || outcome == "NoBalance") return true;
+        if (outcome == "Paused" || outcome == "NoBalance" || outcome == "Blocked") return true;
         if (outcome != "Success") return false;
 
         // ConsumeTip has committed and closed its SQLite transaction before this network call.
@@ -159,6 +159,7 @@ public class CPHInline
     private static string TipResponseMessage(object result, string displayName)
     {
         string outcome = Get(result, "Outcome").ToString();
+        if (outcome == "Blocked") return "ты типать не можешь";
         if (outcome == "Paused") return "@" + displayName + ": приём типов приостановлен.";
         if (outcome == "NoBalance")
         {
@@ -184,6 +185,7 @@ public class CPHInline
             case "Success": wireOutcome = "success"; break;
             case "NoBalance": wireOutcome = "no_balance"; break;
             case "Paused": wireOutcome = "paused"; break;
+            case "Blocked": wireOutcome = "blocked"; break;
             case "UserNotFound": wireOutcome = "user_not_found"; break;
             default: return NewExtensionError(requestId);
         }
@@ -221,7 +223,8 @@ public class CPHInline
             if (!(bool)Get(balance, "Exists"))
                 throw new InvalidOperationException("User is missing immediately after EnsureUserAndDailyGrant.");
             SendChat("@" + displayName + ": "
-                + ((long)Get(balance, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/3, дополнительных: "
+                + ((long)Get(balance, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/"
+                + ((int)Get(balance, "DailyCap")).ToString(CultureInfo.InvariantCulture) + ", дополнительных: "
                 + ((long)Get(balance, "PaidBalance")).ToString(CultureInfo.InvariantCulture));
             return true;
         }
@@ -295,7 +298,8 @@ public class CPHInline
             SendChat("@" + (string)Get(result, "TargetDisplayName") + ": начислено "
                 + ((int)Get(result, "Amount")).ToString(CultureInfo.InvariantCulture)
                 + " дополнительных типов. теперь "
-                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/3 + "
+                + ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture) + "/"
+                + ((int)Get(result, "DailyCap")).ToString(CultureInfo.InvariantCulture) + " + "
                 + ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture) + " типов");
             return true;
         }
@@ -303,6 +307,82 @@ public class CPHInline
         {
             LogFailure("admin grant command", ex);
             SendChat("Не удалось выполнить !датьтипы. Попробуйте позже.");
+            return false;
+        }
+    }
+
+    public bool BlockTipsCommand()
+    {
+        return SetUserTipBlockedCommand(true);
+    }
+
+    public bool UnblockTipsCommand()
+    {
+        return SetUserTipBlockedCommand(false);
+    }
+
+    private bool SetUserTipBlockedCommand(bool blocked)
+    {
+        string commandName = blocked ? "!остудить" : "!помиловать";
+        CPH.SetArgument("tipBotResponse", "");
+        try
+        {
+            string msgId, userId, login, displayName;
+            if (!TryReadChatIdentity(out msgId, out userId, out login, out displayName))
+            {
+                SendChat("Не удалось выполнить " + commandName + ": событие Twitch не содержит нужных данных.");
+                return false;
+            }
+            if (!HasAdminPermission(userId))
+            {
+                SendChat("Команда " + commandName + " доступна только стримеру и модераторам.");
+                return false;
+            }
+
+            string targetName;
+            if (!TryParseUserTipBlockInput(commandName, out targetName))
+            {
+                SendChat("Использование: " + commandName + " имя_пользователя.");
+                return false;
+            }
+            if (targetName[0] == '@') targetName = targetName.Substring(1);
+            if (string.IsNullOrWhiteSpace(targetName))
+            {
+                SendChat("Использование: " + commandName + " имя_пользователя.");
+                return false;
+            }
+
+            object request = NewDto("TipBot.UserTipBlockRequest",
+                new string[] { "RequestId", "TwitchUserId", "TargetName", "Blocked" },
+                new object[] { msgId, null, targetName, blocked });
+            object result = InvokeEngine(GetEngine(), "SetUserTipBlocked", request);
+            string outcome = Get(result, "Outcome").ToString();
+            if (outcome == "UnknownUser")
+            {
+                SendChat("Пользователь @" + targetName + " не найден в локальной базе TipBot. "
+                    + "Сначала он должен написать сообщение в чат; запись не создана автоматически.");
+                return true;
+            }
+            if (outcome == "AmbiguousUser")
+            {
+                SendChat("Имя @" + targetName + " неоднозначно в локальной базе TipBot; "
+                    + "состояние блокировки типов не изменено.");
+                return true;
+            }
+            if (outcome != "Success")
+                throw new InvalidOperationException("Unexpected user tip-block outcome.");
+            if ((bool)Get(result, "TipBlocked") != blocked)
+                throw new InvalidOperationException("User tip-block result does not match the requested state.");
+            if ((bool)Get(result, "IsDuplicate")) return true;
+
+            SendChat("@" + (string)Get(result, "TargetDisplayName")
+                + (blocked ? ": типы заблокированы." : ": типы разблокированы."));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogFailure("user tip-block command", ex);
+            SendChat("Не удалось выполнить " + commandName + ". Попробуйте позже.");
             return false;
         }
     }
@@ -628,8 +708,11 @@ public class CPHInline
             Type type = GetEngineType().Assembly.GetType("TipBot.ExtensionBridge", true);
             var handler = new Func<object, object>(HandleExtensionTip);
             var log = new Action<string>(LogExtensionBridgeFailure);
+            var obsConnected = new Func<bool>(IsObsConnected);
+            var obsRaw = new Func<string, string, string>(SendObsRaw);
             object bridge = Activator.CreateInstance(type, new object[] {
-                endpoint, (string)Get(settings, "channelId"), (string)Get(settings, "channelToken"), handler, log });
+                endpoint, (string)Get(settings, "channelId"), (string)Get(settings, "channelToken"),
+                handler, log, obsConnected, obsRaw });
             Invoke(bridge, "Start", new object[0]);
             _extensionBridge = bridge;
         }
@@ -801,6 +884,16 @@ public class CPHInline
         }
     }
 
+    private bool IsObsConnected()
+    {
+        return CPH.ObsIsConnected(0);
+    }
+
+    private string SendObsRaw(string requestType, string data)
+    {
+        return CPH.ObsSendRaw(requestType, data, 0);
+    }
+
     private bool HasAdminPermission(string userId)
     {
         int role;
@@ -905,6 +998,41 @@ public class CPHInline
             return false;
         targetName = tokens[offset];
         amountToken = tokens[offset + 1];
+        return true;
+    }
+
+    private bool TryParseUserTipBlockInput(string commandName, out string targetName)
+    {
+        targetName = null;
+        string fullMessage;
+        string[] tokens;
+        if (CPH.TryGetArg<string>("message", out fullMessage) && !string.IsNullOrWhiteSpace(fullMessage))
+        {
+            tokens = fullMessage.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length != 2
+                || !string.Equals(tokens[0], commandName, StringComparison.OrdinalIgnoreCase)) return false;
+            targetName = tokens[1];
+            return true;
+        }
+
+        string rawInput;
+        if (!CPH.TryGetArg<string>("rawInput", out rawInput) || string.IsNullOrWhiteSpace(rawInput))
+        {
+            CPH.LogWarn("TipBot user tip-block event is missing documented rawInput/message arguments.");
+            return false;
+        }
+        // rawInput is either Start-adjusted (target only) or the complete command.
+        tokens = rawInput.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 1)
+        {
+            if (tokens[0][0] == '!') return false;
+            targetName = tokens[0];
+        }
+        else if (tokens.Length == 2
+                 && string.Equals(tokens[0], commandName, StringComparison.OrdinalIgnoreCase))
+            targetName = tokens[1];
+        else
+            return false;
         return true;
     }
 

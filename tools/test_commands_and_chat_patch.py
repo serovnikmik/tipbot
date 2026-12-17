@@ -21,10 +21,31 @@ def old_source() -> str:
     return base64.b64encode(b"old disposable fixture source").decode("ascii")
 
 
+def pin_legacy_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "release_repo" / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "release_repo" / "streamerbot" / "tipbot.sb.sha256"
+
+
+def refuse_current_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "streamerbot" / "tipbot.sb.sha256"
+    try:
+        patcher.load_latest_import()
+    except SystemExit as exc:
+        assert "legacy v2.0.7 tipbot.sb must contain exactly 9 deterministic actions and 5 commands" in str(exc)
+    else:
+        raise AssertionError("historical command/chat patch did not refuse the current v2.0.8 import")
+    finally:
+        pin_legacy_import()
+
+
 def main() -> None:
+    pin_legacy_import()
+    refuse_current_import()
     imported = patcher.central_patch.decode_sb(patcher.central_patch.IMPORT.read_bytes())
     imported_actions = imported["data"]["actions"]
     imported_commands = imported["data"]["commands"]
+    assert len(imported_actions) == 9 and len(imported_commands) == 5
     actions = copy.deepcopy(imported_actions)
     commands = copy.deepcopy(imported_commands)
 
@@ -152,7 +173,7 @@ def main() -> None:
         assert len(list(root.glob("actions.json.pre-tipbot-commands-chat-*.bak"))) == 2
         assert len(list(root.glob("commands.json.pre-tipbot-commands-chat-*.bak"))) == 2
 
-    print("Disposable combined live-patch fixture: PASS")
+    print("Disposable pinned-v2.0.7 combined live-patch fixture: PASS; current v2.0.8 import refused")
     print("Old multi-alias command reduced to !tip; exact !тип/!t commands and three type-401 bindings added.")
     print("Explicit-bot central code/references and seven wrappers updated; all unrelated actions/commands/triggers/timers preserved.")
     print("Both byte-exact backups, two closed-host checks, atomic BOM writes, post-write checks and idempotency: OK")

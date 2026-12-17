@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$InstallRoot = 'C:\TipStreamers.bot',
     [string]$LegacyRoot = 'C:\Streamer.bot',
@@ -26,7 +26,8 @@ $CentralReferences = @($Mscorlib, (Join-Path $Framework 'System.dll'), (Join-Pat
 $CentralName = 'TipBot Code'
 $CentralId = '46d839ea-2435-5e54-80a1-827f6706235a'
 $CentralSubActionId = '97f185b7-bb81-55ce-bc5b-1dfcf2f00e0b'
-$Wrappers = [ordered]@{
+$TipBotQueueId = 'afbddd93-30b4-541f-8d6d-1582878bd657'
+$ExistingWrappers = [ordered]@{
     'TipBot Chat Message' = @('ee8f0f39-dde6-5617-ba16-8ba259d7b147', 'ProcessChatMessage')
     'TipBot Tip Command' = @('0d3f039d-f47f-54ff-a099-f082db6c3788', 'TipCommand')
     'TipBot Balance Command' = @('13e7152c-4e04-5d45-84e9-d30b1a5c4788', 'BalanceCommand')
@@ -36,6 +37,30 @@ $Wrappers = [ordered]@{
     'TipBot Online Backup' = @('29c87511-f1b4-5e55-b3c0-d3ca34fd737b', 'OnlineBackup')
     'TipBot Admin Grant' = @('a25d6603-0b4d-515c-96b5-e5280b3453c5', 'AdminGrantCommand')
 }
+$NewTipBlockActions = [ordered]@{
+    'TipBot Block Tips' = @(
+        'bba1b0a9-fb96-5a63-8078-ac244af0ed1c', 'BlockTipsCommand',
+        'TipBot !остудить', 'd59ac411-b8c5-5aa6-9221-57f8890e218c',
+        'f488fd8e-67ca-52ac-aa2c-617c58596f69', 'd7d96e91-2ac0-5b93-8c2b-fe30fc3c3c0f',
+        '68c8d671-ff8c-5a4f-b07c-fcccf9a35eef', 'c642f268-b887-53d6-80fc-a90fbdf6f44c',
+        'e17bba30-528b-56f1-9026-92b45dabaffa', '8d5ecf4b-e28e-5732-a68a-853971bb3e84',
+        'faf5774d-aa9d-53f3-9399-ff2b0aef68dd', '!остудить')
+    'TipBot Unblock Tips' = @(
+        'ab00fee9-b6d4-5bbb-9c25-b44643796f05', 'UnblockTipsCommand',
+        'TipBot !помиловать', 'c26ea335-61b3-55c6-aa4c-710568815cd0',
+        'edad1375-0a99-5454-979b-957bb0a5b15d', 'b518b2bd-de63-5760-8210-23c90668f836',
+        '61ffea86-91e9-556c-9a77-82c08892219a', '7b0a0fc1-2047-585d-b3a1-0af96868cc30',
+        '27a78e98-2ab8-5b54-bbf4-b7a8884a5c7c', '9285915e-95f6-5f2c-93d6-d8d80fe6d413',
+        '1c7b90c2-d1b4-5796-8bef-32c6624e5fec', '!помиловать')
+}
+$Wrappers = [ordered]@{}
+foreach ($name in $ExistingWrappers.Keys) { $Wrappers[$name] = $ExistingWrappers[$name] }
+foreach ($name in $NewTipBlockActions.Keys) {
+    $Wrappers[$name] = @($NewTipBlockActions[$name][0], $NewTipBlockActions[$name][1])
+}
+$NewTipBlockActionIds = @($NewTipBlockActions.Values | ForEach-Object { $_[0] })
+$NewTipBlockCommandNames = @($NewTipBlockActions.Values | ForEach-Object { $_[2] })
+$NewTipBlockCommandIds = @($NewTipBlockActions.Values | ForEach-Object { $_[3] })
 $CommandTriggers = @('TipBot Tip Command', 'TipBot Balance Command', 'TipBot Admin Grant')
 $RequiredHostTriggers = @('TipBot Chat Message', 'TipBot Donation', 'TipBot Startup')
 
@@ -64,6 +89,63 @@ function Copy-Json([object]$Value) {
     return (Get-CanonicalJson $Value) | ConvertFrom-Json
 }
 
+function Get-JsonValueKind([object]$Value) {
+    if ($null -eq $Value) { return 'null' }
+    if ($Value -is [string] -or $Value -is [char]) { return 'string' }
+    if ($Value -is [bool]) { return 'boolean' }
+    if ($Value -is [System.Collections.IEnumerable] -and
+        $Value -isnot [System.Collections.IDictionary]) { return 'array' }
+    $numericTypes = @(
+        [System.TypeCode]::Byte, [System.TypeCode]::SByte,
+        [System.TypeCode]::Int16, [System.TypeCode]::UInt16,
+        [System.TypeCode]::Int32, [System.TypeCode]::UInt32,
+        [System.TypeCode]::Int64, [System.TypeCode]::UInt64,
+        [System.TypeCode]::Single, [System.TypeCode]::Double, [System.TypeCode]::Decimal)
+    if ($numericTypes -contains [System.Type]::GetTypeCode($Value.GetType())) { return 'number' }
+    if ($Value -is [pscustomobject]) { return 'object' }
+    throw "Unsupported JSON value type in contract comparison: $($Value.GetType().FullName)."
+}
+
+function Test-JsonEquality([object]$Left, [object]$Right) {
+    $leftKind = Get-JsonValueKind $Left
+    $rightKind = Get-JsonValueKind $Right
+    if ($leftKind -cne $rightKind) { return $false }
+    switch ($leftKind) {
+        'null' { return $true }
+        'string' {
+            return [System.String]::Equals([string]$Left, [string]$Right,
+                [System.StringComparison]::Ordinal)
+        }
+        'boolean' { return ([bool]$Left -eq [bool]$Right) }
+        'number' {
+            return [decimal]::Equals(
+                [System.Convert]::ToDecimal($Left, [System.Globalization.CultureInfo]::InvariantCulture),
+                [System.Convert]::ToDecimal($Right, [System.Globalization.CultureInfo]::InvariantCulture))
+        }
+        'array' {
+            $leftItems = @($Left)
+            $rightItems = @($Right)
+            if ($leftItems.Count -ne $rightItems.Count) { return $false }
+            for ($index = 0; $index -lt $leftItems.Count; $index++) {
+                if (-not (Test-JsonEquality $leftItems[$index] $rightItems[$index])) { return $false }
+            }
+            return $true
+        }
+        'object' {
+            $leftProperties = @($Left.PSObject.Properties)
+            $rightProperties = @($Right.PSObject.Properties)
+            if ($leftProperties.Count -ne $rightProperties.Count) { return $false }
+            foreach ($property in $leftProperties) {
+                $other = $Right.PSObject.Properties[$property.Name]
+                if ($null -eq $other -or $other.Name -cne $property.Name -or
+                    -not (Test-JsonEquality $property.Value $other.Value)) { return $false }
+            }
+            return $true
+        }
+    }
+    throw "Unexpected JSON value kind: $leftKind."
+}
+
 function Read-JsonDocument([string]$Path, [string]$Label) {
     if (-not [System.IO.File]::Exists($Path)) {
         throw "$Label is missing."
@@ -87,6 +169,32 @@ function Find-DeterministicAction([object[]]$Actions, [string]$Name, [string]$Id
         throw "$Label action is missing/ambiguous or has wrong deterministic ID/name: $Name."
     }
     return $matches[0]
+}
+
+function Find-DeterministicCommand([object[]]$Commands, [string]$Name, [string]$Id, [string]$Label) {
+    $matches = @($Commands | Where-Object { $_.id -eq $Id -or $_.name -eq $Name })
+    if ($matches.Count -ne 1 -or $matches[0].id -ne $Id -or $matches[0].name -ne $Name) {
+        throw "$Label command is missing/ambiguous or has wrong deterministic ID/name: $Name."
+    }
+    return $matches[0]
+}
+
+function Assert-CommandBindingContract([object]$Current, [object]$Imported, [string]$Label) {
+    foreach ($field in @('command', 'enabled', 'include', 'mode', 'location', 'ignoreBotAccount',
+            'ignoreInternal', 'sources', 'caseSensitive', 'grantType', 'permittedUsers', 'permittedGroups')) {
+        if ((Get-CanonicalJson $Current.$field) -cne (Get-CanonicalJson $Imported.$field)) {
+            throw "$Label command field differs from the deterministic contract: $field."
+        }
+    }
+}
+
+function Test-CommandAlias([object]$Command, [string]$Alias) {
+    foreach ($line in ([string]$Command.command -split "`r?`n")) {
+        if ([System.String]::Equals($line.Trim(), $Alias, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Find-SingleCodeBlock([object]$Action, [string]$Label) {
@@ -147,6 +255,7 @@ function Assert-CentralIsolation([string]$Source) {
         'OutboxClaimResult', 'OutboxItem', 'OutboxOperationResult', 'BackupResult',
         'BalanceResult', 'TipResult', 'TipOutcome', 'ChatResult', 'DonationResult',
         'AdminGrantRequest', 'AdminGrantResult', 'AdminGrantOutcome',
+        'UserTipBlockRequest', 'UserTipBlockResult', 'UserTipBlockOutcome',
         'SQLiteConnection', 'SQLiteCommand', 'SQLiteParameter', 'SQLiteTransaction'
     )
     foreach ($type in $forbiddenTypes) {
@@ -217,6 +326,141 @@ function Assert-MinimalWrapper([string]$Source, [string]$Method) {
     }
 }
 
+function New-ExpectedTipBlockTrigger([object[]]$Values) {
+    return [pscustomobject][ordered]@{
+        commandId = $Values[3]
+        id = $Values[5]
+        type = 401
+        enabled = $true
+        exclusions = @()
+    }
+}
+
+function New-ExpectedTipBlockGuard([object[]]$Values) {
+    $trueGroupId = $Values[7]
+    return [pscustomobject][ordered]@{
+        input = '%tipBotResponse%'
+        operation = 9
+        value = $null
+        autoType = $false
+        subActions = @(
+            [pscustomobject][ordered]@{
+                random = $false
+                subActions = @([pscustomobject][ordered]@{
+                    id = $Values[8]
+                    weight = 0.0
+                    type = 124
+                    parentId = $trueGroupId
+                    enabled = $true
+                    index = 0
+                })
+                id = $trueGroupId
+                weight = 0.0
+                type = 99901
+                parentId = $null
+                enabled = $true
+                index = 0
+            },
+            [pscustomobject][ordered]@{
+                random = $false
+                subActions = @()
+                id = $Values[9]
+                weight = 0.0
+                type = 99902
+                parentId = $null
+                enabled = $true
+                index = 1
+            }
+        )
+        id = $Values[6]
+        weight = 0.0
+        type = 120
+        parentId = $null
+        enabled = $true
+        index = 1
+    }
+}
+
+function New-ExpectedTipBlockChatResponse([object[]]$Values) {
+    return [pscustomobject][ordered]@{
+        text = '%tipBotResponse%'
+        pin = $false
+        pinToStreamEnd = $false
+        useBot = $true
+        fallback = $false
+        id = $Values[10]
+        weight = 0.0
+        type = 10
+        parentId = $null
+        enabled = $true
+        index = 2
+    }
+}
+
+function New-ExpectedTipBlockCommand([object[]]$Values) {
+    return [pscustomobject][ordered]@{
+        id = $Values[3]
+        name = $Values[2]
+        enabled = $true
+        include = $true
+        mode = 0
+        command = $Values[11]
+        regexExplicitCapture = $false
+        location = 0
+        ignoreBotAccount = $true
+        ignoreInternal = $true
+        sources = 1
+        persistCounter = $false
+        persistUserCounter = $false
+        caseSensitive = $false
+        globalCooldown = 0
+        userCooldown = 0
+        group = 'TipBot'
+        grantType = 0
+        permittedUsers = @()
+        permittedGroups = @('Broadcaster', 'Moderator')
+    }
+}
+
+function Get-NativeContractJson([object]$Value) {
+    # ConvertFrom-Json can retain 0.0 while another host/import shape emits 0.
+    # Normalize only numeric-equivalent formatting in known numeric schema fields.
+    return (Get-CanonicalJson $Value).
+        Replace('"weight":0.0', '"weight":0').
+        Replace('"globalCooldown":0.0', '"globalCooldown":0').
+        Replace('"userCooldown":0.0', '"userCooldown":0')
+}
+
+function Assert-NewTipBlockImport([object[]]$Actions, [object[]]$Commands) {
+    foreach ($name in $NewTipBlockActions.Keys) {
+        $values = [object[]]$NewTipBlockActions[$name]
+        $action = Find-DeterministicAction $Actions $name $values[0] 'New tip-block'
+        $commandName = [string]$values[2]
+        $command = Find-DeterministicCommand $Commands $commandName $values[3] 'New tip-block'
+        if ($action.queue -cne $TipBotQueueId -or $action.enabled -ne $true -or
+            $action.concurrent -ne $false -or
+            (Find-SingleCodeBlock $action "New tip-block $name").id -cne $values[4]) {
+            throw "New tip-block action queue/concurrency/code contract failed: $name."
+        }
+        $triggers = @($action.triggers)
+        if ($triggers.Count -ne 1 -or
+            (Get-CanonicalJson $triggers[0]) -cne (Get-CanonicalJson (New-ExpectedTipBlockTrigger $values))) {
+            throw "New tip-block trigger contract failed: $name."
+        }
+        $subActions = @($action.subActions)
+        if ($subActions.Count -ne 3 -or $subActions[0].type -ne 99999 -or
+            $subActions[1].type -ne 120 -or $subActions[2].type -ne 10 -or
+            (Get-NativeContractJson $subActions[1]) -cne (Get-NativeContractJson (New-ExpectedTipBlockGuard $values)) -or
+            (Get-NativeContractJson $subActions[2]) -cne (Get-NativeContractJson (New-ExpectedTipBlockChatResponse $values))) {
+            throw "New tip-block native response layout failed: $name."
+        }
+        if ((Get-CanonicalJson $command) -cne
+            (Get-CanonicalJson (New-ExpectedTipBlockCommand $values))) {
+            throw "New tip-block command contract failed: $commandName."
+        }
+    }
+}
+
 function Read-VerifiedImport([string]$Path) {
     if (-not [System.IO.File]::Exists($Path)) {
         throw 'Import package is missing.'
@@ -270,8 +514,11 @@ function Read-VerifiedImport([string]$Path) {
         throw 'Unexpected import schema/version.'
     }
     $imported = @($document.data.actions)
-    if ($imported.Count -ne 9) {
-        throw 'Import must contain exactly eight wrappers plus TipBot Code.'
+    if ($imported.Count -ne 11) {
+        throw 'Import must contain exactly ten wrappers plus TipBot Code.'
+    }
+    if (@($document.data.commands).Count -ne 7) {
+        throw 'Import must contain exactly seven deterministic commands.'
     }
     $centralAction = Find-DeterministicAction $imported $CentralName $CentralId 'New'
     $centralBlock = Find-SingleCodeBlock $centralAction 'New TipBot Code'
@@ -288,6 +535,7 @@ function Read-VerifiedImport([string]$Path) {
         Assert-ExactReferences $block @($Mscorlib) "New $name"
         Assert-MinimalWrapper (Get-EmbeddedSource $block "New $name") $method
     }
+    Assert-NewTipBlockImport $imported @($document.data.commands)
     return $document
 }
 
@@ -320,6 +568,48 @@ function New-FullBackup([string]$DataRoot, [string]$HostRoot, [string]$Destinati
     Copy-Item -LiteralPath $tipBotRoot -Destination (Join-Path $Destination 'TipBot') -Recurse
 }
 
+function Assert-RestoredDirectory([string]$Expected, [string]$Actual) {
+    $expectedRoot = [System.IO.Path]::GetFullPath($Expected).TrimEnd('\', '/')
+    $actualRoot = [System.IO.Path]::GetFullPath($Actual).TrimEnd('\', '/')
+    $expectedFiles = @(Get-ChildItem -LiteralPath $expectedRoot -Recurse -File)
+    $actualFiles = @(Get-ChildItem -LiteralPath $actualRoot -Recurse -File)
+    $expectedPaths = @($expectedFiles | ForEach-Object { $_.FullName.Substring($expectedRoot.Length) })
+    $actualPaths = @($actualFiles | ForEach-Object { $_.FullName.Substring($actualRoot.Length) })
+    if (@(Compare-Object $expectedPaths $actualPaths -CaseSensitive).Count -ne 0) {
+        throw "Restored directory file list differs: $Actual."
+    }
+    foreach ($expectedFile in $expectedFiles) {
+        $relative = $expectedFile.FullName.Substring($expectedRoot.Length)
+        $actualFile = Join-Path $actualRoot ($relative.TrimStart('\', '/'))
+        if (-not [System.IO.File]::Exists($actualFile) -or
+            (Get-FileSha256 $expectedFile.FullName) -cne (Get-FileSha256 $actualFile)) {
+            throw "Restored file differs: $actualFile."
+        }
+    }
+}
+
+function Restore-FullBackup([string]$DataRoot, [string]$HostRoot, [string]$BackupRoot) {
+    $tipBotRoot = Join-Path $HostRoot 'TipBot'
+    $backupData = Join-Path $BackupRoot 'data'
+    $backupTipBot = Join-Path $BackupRoot 'TipBot'
+    if (-not [System.IO.Directory]::Exists($backupData) -or
+        -not [System.IO.Directory]::Exists($backupTipBot)) {
+        throw 'Full backup data/TipBot directories are missing.'
+    }
+    foreach ($path in @($DataRoot, $tipBotRoot)) {
+        if ([System.IO.Directory]::Exists($path)) {
+            Remove-Item -LiteralPath $path -Recurse -Force
+        }
+        elseif ([System.IO.File]::Exists($path)) {
+            [System.IO.File]::Delete($path)
+        }
+    }
+    Copy-Item -LiteralPath $backupData -Destination $DataRoot -Recurse -Force
+    Copy-Item -LiteralPath $backupTipBot -Destination $tipBotRoot -Recurse -Force
+    Assert-RestoredDirectory $backupData $DataRoot
+    Assert-RestoredDirectory $backupTipBot $tipBotRoot
+}
+
 function Write-AtomicUtf8Bom([string]$Path, [object]$Document) {
     $json = Get-CanonicalJson $Document
     $encoding = [System.Text.UTF8Encoding]::new($true)
@@ -328,14 +618,18 @@ function Write-AtomicUtf8Bom([string]$Path, [object]$Document) {
     $payload = [System.Byte[]]::new($preamble.Length + $textBytes.Length)
     [System.Array]::Copy($preamble, 0, $payload, 0, $preamble.Length)
     [System.Array]::Copy($textBytes, 0, $payload, $preamble.Length, $textBytes.Length)
+    Write-AtomicBytes $Path $payload
+}
+
+function Write-AtomicBytes([string]$Path, [byte[]]$Payload) {
     $directory = [System.IO.Path]::GetDirectoryName($Path)
-    $temporary = Join-Path $directory ('.actions-' + [System.IO.Path]::GetRandomFileName() + '.tmp')
+    $temporary = Join-Path $directory ('.tipbot-profile-' + [System.IO.Path]::GetRandomFileName() + '.tmp')
     try {
         $stream = [System.IO.FileStream]::new(
             $temporary, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write,
             [System.IO.FileShare]::None)
         try {
-            $stream.Write($payload, 0, $payload.Length)
+            $stream.Write($Payload, 0, $Payload.Length)
             $stream.Flush($true)
         }
         finally {
@@ -379,6 +673,7 @@ function New-SourceSnapshot([string]$LegacyRoot, [string]$SourceActions) {
     $paths = @(
         (Join-Path $LegacyRoot 'Streamer.bot.exe'),
         $SourceActions,
+        (Join-Path $LegacyRoot 'data\commands.json'),
         (Join-Path $LegacyRoot 'data\auth.db'),
         (Join-Path $LegacyRoot 'TipBot\data\tipbot.db'),
         (Join-Path $LegacyRoot 'TipBot\config\settings.json'),
@@ -437,13 +732,24 @@ function Invoke-StagedDeploy([string]$DeployScript, [string]$TargetRoot, [bool]$
     }
 }
 
-function New-ExpectedDocument([object]$Live, [object]$Import) {
+function New-ExpectedDocument([object]$Live, [object]$LiveCommands, [object]$Import) {
     if ($Live.version -ne 24 -or $null -eq $Live.actions -or $Live.actions -isnot [System.Array] -or
         $null -eq $Live.queues -or $Live.queues -isnot [System.Array]) {
         throw 'Unexpected live actions.json schema; expected version 24 with actions/queues.'
     }
+    if ($null -eq $LiveCommands.commands -or $LiveCommands.commands -isnot [System.Array]) {
+        throw 'Unexpected live commands.json schema; expected a commands list.'
+    }
+    $queueMatches = @($Live.queues | Where-Object { $_.id -eq $TipBotQueueId })
+    if ($queueMatches.Count -ne 1 -or $queueMatches[0].name -cne 'TipBot State' -or
+        $queueMatches[0].blocking -ne $true) {
+        throw 'Configured profile must contain the deterministic blocking TipBot State queue.'
+    }
+
     $expected = Copy-Json $Live
+    $expectedCommands = Copy-Json $LiveCommands
     $imported = @($Import.data.actions)
+    $importedCommands = @($Import.data.commands)
     $importCentralAction = Find-DeterministicAction $imported $CentralName $CentralId 'New'
     $importCentral = Find-SingleCodeBlock $importCentralAction 'New TipBot Code'
     $liveCentralAction = Find-DeterministicAction $Live.actions $CentralName $CentralId 'Live'
@@ -461,15 +767,14 @@ function New-ExpectedDocument([object]$Live, [object]$Import) {
         Set-ExistingProperty $expectedCentral $field $importCentral.$field 'Live central'
     }
 
-    $actionCount = @($Live.actions).Count
+    $originalActionCount = @($Live.actions).Count
+    $originalCommandCount = @($LiveCommands.commands).Count
     $queueCount = @($Live.queues).Count
-    $triggerCount = 0
-    foreach ($action in $Live.actions) {
-        $triggerCount += Get-TriggerCount $action
-    }
+    $originalTriggerCount = 0
+    foreach ($action in $Live.actions) { $originalTriggerCount += Get-TriggerCount $action }
     $wrappersChanged = 0
-    foreach ($name in $Wrappers.Keys) {
-        $actionId = $Wrappers[$name][0]
+    foreach ($name in $ExistingWrappers.Keys) {
+        $actionId = $ExistingWrappers[$name][0]
         $liveAction = Find-DeterministicAction $Live.actions $name $actionId 'Live'
         if ($RequiredHostTriggers -contains $name -and (Get-TriggerCount $liveAction) -eq 0) {
             throw "Required existing host trigger is absent on $name."
@@ -487,56 +792,160 @@ function New-ExpectedDocument([object]$Live, [object]$Import) {
         Assert-ExactReferences $liveBlock @($Mscorlib) "Live $name"
         $expectedAction = Find-DeterministicAction $expected.actions $name $actionId 'Expected'
         $expectedBlock = Find-SingleCodeBlock $expectedAction "Expected $name"
-        if ($expectedBlock.byteCode -cne $importedBlock.byteCode) {
-            $wrappersChanged++
-        }
+        if ($expectedBlock.byteCode -cne $importedBlock.byteCode) { $wrappersChanged++ }
         Set-ExistingProperty $expectedBlock 'byteCode' $importedBlock.byteCode "Live $name"
+    }
+
+    # The configured v2.0.7 commands must still have their deterministic identities
+    # and native Twitch/auth/matching fields. Cooldowns and unrelated metadata survive.
+    foreach ($importedCommand in $importedCommands) {
+        if ($NewTipBlockCommandNames -contains $importedCommand.name) { continue }
+        $current = Find-DeterministicCommand $LiveCommands.commands $importedCommand.name $importedCommand.id 'Live'
+        Assert-CommandBindingContract $current $importedCommand 'Live'
+    }
+
+    $addedActions = 0
+    $addedCommands = 0
+    foreach ($name in $NewTipBlockActions.Keys) {
+        $actionId = $NewTipBlockActions[$name][0]
+        $commandName = $NewTipBlockActions[$name][2]
+        $commandId = $NewTipBlockActions[$name][3]
+        $importedAction = Find-DeterministicAction $imported $name $actionId 'New'
+        $importedCommand = Find-DeterministicCommand $importedCommands $commandName $commandId 'New'
+        $actionMatches = @($Live.actions | Where-Object { $_.id -eq $actionId -or $_.name -eq $name })
+        $commandMatches = @($LiveCommands.commands | Where-Object { $_.id -eq $commandId -or $_.name -eq $commandName })
+        if ($actionMatches.Count -gt 1 -or $commandMatches.Count -gt 1 -or
+            ($actionMatches.Count -eq 1 -and ($actionMatches[0].id -ne $actionId -or $actionMatches[0].name -ne $name)) -or
+            ($commandMatches.Count -eq 1 -and ($commandMatches[0].id -ne $commandId -or $commandMatches[0].name -ne $commandName))) {
+            throw "Tip-block action/command ID or name collision: $name."
+        }
+        if (($actionMatches.Count -eq 0) -ne ($commandMatches.Count -eq 0)) {
+            throw "Unsafe partial tip-block state: action and command must either both exist or both be absent: $name."
+        }
+        $alias = [string]$importedCommand.command
+        foreach ($otherCommand in $LiveCommands.commands) {
+            if ($otherCommand.id -ne $commandId -and (Test-CommandAlias $otherCommand $alias)) {
+                throw "Another command already uses the $alias alias."
+            }
+        }
+        foreach ($otherAction in $Live.actions) {
+            if ($otherAction.id -eq $actionId) { continue }
+            foreach ($trigger in @($otherAction.triggers)) {
+                if ($null -eq $trigger) { continue }
+                foreach ($importedTrigger in $importedAction.triggers) {
+                    if ($trigger.id -eq $importedTrigger.id) {
+                        throw "Tip-block trigger ID collision on $($otherAction.name)."
+                    }
+                    $commandIdProperty = $trigger.PSObject.Properties['commandId']
+                    if ($null -ne $commandIdProperty -and $commandIdProperty.Value -eq $commandId) {
+                        throw "Tip-block trigger command reference collision on $($otherAction.name)."
+                    }
+                }
+            }
+        }
+
+        if ($actionMatches.Count -eq 0) {
+            $expected.actions += (Copy-Json $importedAction)
+            $expectedCommands.commands += (Copy-Json $importedCommand)
+            $addedActions++
+            $addedCommands++
+        }
+        else {
+            $liveAction = $actionMatches[0]
+            $liveBlock = Find-SingleCodeBlock $liveAction "Live $name"
+            $importedBlock = Find-SingleCodeBlock $importedAction "New $name"
+            $liveComparable = Copy-Json $liveAction
+            $importedComparable = Copy-Json $importedAction
+            (Find-SingleCodeBlock $liveComparable "Comparable $name").byteCode = 'REDACTED'
+            (Find-SingleCodeBlock $importedComparable "Comparable $name").byteCode = 'REDACTED'
+            # Host JSON property order and numeric formatting are not semantic contract changes.
+            # Property sets/order-sensitive arrays/every non-number value remain strict.
+            if (-not (Test-JsonEquality $liveComparable $importedComparable) -or
+                -not (Test-JsonEquality $commandMatches[0] $importedCommand)) {
+                throw "Existing tip-block action/command differs from the deterministic contract: $name."
+            }
+            $expectedAction = Find-DeterministicAction $expected.actions $name $actionId 'Expected'
+            $expectedBlock = Find-SingleCodeBlock $expectedAction "Expected $name"
+            if ($expectedBlock.byteCode -cne $importedBlock.byteCode) { $wrappersChanged++ }
+            Set-ExistingProperty $expectedBlock 'byteCode' $importedBlock.byteCode "Live $name"
+        }
     }
 
     $beforeRedacted = Copy-Json $Live
     $expectedRedacted = Copy-Json $expected
     foreach ($document in @($beforeRedacted, $expectedRedacted)) {
+        $document.actions = @($document.actions | Where-Object { $NewTipBlockActionIds -notcontains $_.id })
         foreach ($action in $document.actions) {
             if ($action.id -eq $CentralId) {
                 $block = Find-SingleCodeBlock $action 'Diff TipBot Code'
                 $block.byteCode = 'REDACTED'
                 $block.references = 'REDACTED'
             }
-            elseif ($Wrappers.Values | Where-Object { $_[0] -eq $action.id }) {
-                $block = Find-SingleCodeBlock $action ('Diff ' + $action.name)
-                $block.byteCode = 'REDACTED'
+            elseif ($ExistingWrappers.Values | Where-Object { $_[0] -eq $action.id }) {
+                (Find-SingleCodeBlock $action ('Diff ' + $action.name)).byteCode = 'REDACTED'
             }
         }
     }
     if ((Get-CanonicalJson $beforeRedacted) -cne (Get-CanonicalJson $expectedRedacted)) {
-        throw 'Internal safety diff detected a mutation outside the approved code/reference fields.'
+        throw 'Internal safety diff detected an actions.json mutation outside approved code/reference/addition fields.'
+    }
+    $beforeOtherCommands = @($LiveCommands.commands | Where-Object { $NewTipBlockCommandIds -notcontains $_.id })
+    $afterOtherCommands = @($expectedCommands.commands | Where-Object { $NewTipBlockCommandIds -notcontains $_.id })
+    if ((Get-CanonicalJson $beforeOtherCommands) -cne (Get-CanonicalJson $afterOtherCommands)) {
+        throw 'Internal safety diff detected an unrelated command mutation.'
+    }
+    $beforeCommandRoot = Copy-Json $LiveCommands
+    $afterCommandRoot = Copy-Json $expectedCommands
+    $beforeCommandRoot.commands = @()
+    $afterCommandRoot.commands = @()
+    if ((Get-CanonicalJson $beforeCommandRoot) -cne (Get-CanonicalJson $afterCommandRoot)) {
+        throw 'commands.json root settings would change.'
+    }
+
+    $triggerCount = 0
+    foreach ($action in $expected.actions) { $triggerCount += Get-TriggerCount $action }
+    if (@($expected.actions).Count -ne $originalActionCount + $addedActions -or
+        @($expectedCommands.commands).Count -ne $originalCommandCount + $addedCommands -or
+        $triggerCount -ne $originalTriggerCount + ($addedActions * 1)) {
+        throw 'Tip-block additions do not have the exact expected action/command/trigger counts.'
     }
     return [pscustomobject]@{
         Document = $expected
-        ActionCount = $actionCount
+        CommandsDocument = $expectedCommands
+        OriginalActionCount = $originalActionCount
+        OriginalCommandCount = $originalCommandCount
+        OriginalTriggerCount = $originalTriggerCount
+        ActionCount = @($expected.actions).Count
+        CommandCount = @($expectedCommands.commands).Count
         QueueCount = $queueCount
         TriggerCount = $triggerCount
+        AddedActions = $addedActions
+        AddedCommands = $addedCommands
         CentralChanged = $centralChanged
         WrappersChanged = $wrappersChanged
     }
 }
 
-function Assert-PostWriteActions([string]$Path, [object]$Info, [object]$Import, [object]$Original,
-    [string]$BackupLocation) {
+function Assert-PostWriteActions([string]$Path, [string]$CommandsPath, [object]$Info, [object]$Import,
+    [object]$Original, [string]$BackupLocation) {
     $expected = $Info.Document
     $raw = [System.IO.File]::ReadAllBytes($Path)
+    $rawCommands = [System.IO.File]::ReadAllBytes($CommandsPath)
     $verified = Read-JsonDocument $Path 'Post-write actions.json'
+    $verifiedCommands = Read-JsonDocument $CommandsPath 'Post-write commands.json'
     if ($raw.Length -lt 3 -or $raw[0] -ne 0xEF -or $raw[1] -ne 0xBB -or $raw[2] -ne 0xBF -or
-        (Get-CanonicalJson $verified) -cne (Get-CanonicalJson $expected)) {
-        throw "Post-write verification failed; original backup is preserved at $BackupLocation."
+        $rawCommands.Length -lt 3 -or $rawCommands[0] -ne 0xEF -or $rawCommands[1] -ne 0xBB -or
+        $rawCommands[2] -ne 0xBF -or
+        (Get-CanonicalJson $verified) -cne (Get-CanonicalJson $expected) -or
+        (Get-CanonicalJson $verifiedCommands) -cne (Get-CanonicalJson $Info.CommandsDocument)) {
+        throw "Post-write actions/commands verification failed; original backup is preserved at $BackupLocation."
     }
-    if (@($verified.actions).Count -ne $Info.ActionCount -or @($verified.queues).Count -ne $Info.QueueCount) {
-        throw "Post-write action/queue counts changed; original backup is preserved at $BackupLocation."
+    if (@($verified.actions).Count -ne $Info.ActionCount -or @($verified.queues).Count -ne $Info.QueueCount -or
+        @($verifiedCommands.commands).Count -ne $Info.CommandCount) {
+        throw "Post-write action/queue/command counts changed; original backup is preserved at $BackupLocation."
     }
     $verifiedTriggerCount = 0
-    foreach ($action in $verified.actions) {
-        $verifiedTriggerCount += Get-TriggerCount $action
-    }
+    foreach ($action in $verified.actions) { $verifiedTriggerCount += Get-TriggerCount $action }
     if ($verifiedTriggerCount -ne $Info.TriggerCount) {
         throw "Post-write trigger count changed; original backup is preserved at $BackupLocation."
     }
@@ -565,6 +974,42 @@ function Assert-PostWriteActions([string]$Path, [object]$Info, [object]$Import, 
                 throw "Post-write host trigger verification failed; original backup is preserved at $BackupLocation."
             }
         }
+    }
+    foreach ($name in $NewTipBlockActions.Keys) {
+        $commandName = $NewTipBlockActions[$name][2]
+        $commandId = $NewTipBlockActions[$name][3]
+        $sourceCommand = Find-DeterministicCommand $Import.data.commands $commandName $commandId 'Source'
+        $verifiedCommand = Find-DeterministicCommand $verifiedCommands.commands $commandName $commandId 'Verified'
+        if (-not (Test-JsonEquality $verifiedCommand $sourceCommand)) {
+            throw "Post-write tip-block command verification failed: $commandName."
+        }
+    }
+}
+
+function Write-ProfileDocumentsWithRollback([string]$ActionsPath, [string]$CommandsPath, [object]$Info,
+    [object]$Import, [object]$OriginalActions, [string]$BackupLocation) {
+    $originalActionBytes = [System.IO.File]::ReadAllBytes($ActionsPath)
+    $originalCommandBytes = [System.IO.File]::ReadAllBytes($CommandsPath)
+    try {
+        Write-AtomicUtf8Bom $ActionsPath $Info.Document
+        Write-AtomicUtf8Bom $CommandsPath $Info.CommandsDocument
+        Assert-PostWriteActions $ActionsPath $CommandsPath $Info $Import $OriginalActions $BackupLocation
+    }
+    catch {
+        $updateFailure = $_.Exception.Message
+        try {
+            Write-AtomicBytes $ActionsPath $originalActionBytes
+            Write-AtomicBytes $CommandsPath $originalCommandBytes
+            $actionsRestored = [System.Linq.Enumerable]::SequenceEqual(
+                [byte[]][System.IO.File]::ReadAllBytes($ActionsPath), [byte[]]$originalActionBytes)
+            $commandsRestored = [System.Linq.Enumerable]::SequenceEqual(
+                [byte[]][System.IO.File]::ReadAllBytes($CommandsPath), [byte[]]$originalCommandBytes)
+            if (-not $actionsRestored -or -not $commandsRestored) { throw 'byte comparison failed' }
+        }
+        catch {
+            throw "Profile write failed ($updateFailure); rollback also failed ($($_.Exception.Message)). Original backup: $BackupLocation."
+        }
+        throw "Profile write failed ($updateFailure); actions.json and commands.json were rolled back byte-exactly. Original backup: $BackupLocation."
     }
 }
 
@@ -663,6 +1108,7 @@ function Invoke-NormalUpdate {
     $InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
     $appRoot = Join-Path $InstallRoot 'app'
     $derivedActions = [System.IO.Path]::GetFullPath((Join-Path $appRoot 'data\actions.json'))
+    $commandsPath = [System.IO.Path]::GetFullPath((Join-Path $appRoot 'data\commands.json'))
     if ([System.String]::IsNullOrWhiteSpace($ActionsPath)) {
         $ActionsPath = $derivedActions
     }
@@ -691,22 +1137,37 @@ function Invoke-NormalUpdate {
     Assert-HostClosed $appRoot $fixtureMode
     $import = Read-VerifiedImport $ImportPath
     $live = Read-JsonDocument $ActionsPath 'Live actions.json'
-    $info = New-ExpectedDocument $live $import
+    $liveCommands = Read-JsonDocument $commandsPath 'Live commands.json'
+    $info = New-ExpectedDocument $live $liveCommands $import
     Assert-HostClosed $appRoot $fixtureMode
     New-FullBackup (Split-Path -Parent $ActionsPath) $appRoot $BackupRoot
-    Invoke-StagedDeploy $deployScript $InstallRoot $false
-    Write-AtomicUtf8Bom $ActionsPath $info.Document
-    Assert-PostWriteActions $ActionsPath $info $import $live $BackupRoot
+    try {
+        Invoke-StagedDeploy $deployScript $InstallRoot $false
+        Write-ProfileDocumentsWithRollback $ActionsPath $commandsPath $info $import $live $BackupRoot
 
-    if (-not $NoStart) {
-        $hostExecutable = Join-Path $appRoot 'Streamer.bot.exe'
-        if (-not [System.IO.File]::Exists($hostExecutable)) {
-            throw "Update verified, but Streamer.bot executable is missing; backup is at $BackupRoot."
+        if (-not $NoStart) {
+            $hostExecutable = Join-Path $appRoot 'Streamer.bot.exe'
+            if (-not [System.IO.File]::Exists($hostExecutable)) {
+                throw "Update verified, but Streamer.bot executable is missing; backup is at $BackupRoot."
+            }
+            [void](Start-Process -FilePath $hostExecutable -WorkingDirectory $appRoot)
         }
-        [void](Start-Process -FilePath $hostExecutable -WorkingDirectory $appRoot)
     }
-    Write-Host "TipBot update verified: central fields changed $($info.CentralChanged)/2; wrapper byteCode changed $($info.WrappersChanged)/8."
-    Write-Host "Actions preserved: $($info.ActionCount); queues: $($info.QueueCount); triggers: $($info.TriggerCount). Backup: $BackupRoot"
+    catch {
+        $updateFailure = $_.Exception.Message
+        try {
+            Restore-FullBackup (Split-Path -Parent $ActionsPath) $appRoot $BackupRoot
+        }
+        catch {
+            $rollbackFailure = $_.Exception.Message
+            throw "Normal update failed ($updateFailure); full data/TipBot rollback also failed ($rollbackFailure). Backup: $BackupRoot"
+        }
+        throw "Normal update failed ($updateFailure); app data and TipBot were restored byte-exactly. Backup: $BackupRoot"
+    }
+
+    Write-Host "TipBot update verified: central fields changed $($info.CentralChanged)/2; wrapper byteCode changed $($info.WrappersChanged)/10."
+    Write-Host "Tip-block actions/commands/triggers added: $($info.AddedActions)/$($info.AddedCommands)/$($info.AddedActions)."
+    Write-Host "Actions: $($info.OriginalActionCount) -> $($info.ActionCount); commands: $($info.OriginalCommandCount) -> $($info.CommandCount); queues: $($info.QueueCount); triggers: $($info.OriginalTriggerCount) -> $($info.TriggerCount). Backup: $BackupRoot"
     if (-not $NoStart) {
         Write-Host 'Streamer.bot start requested after successful verification from InstallRoot\app.'
     }
@@ -722,6 +1183,7 @@ function Invoke-Migration {
     $sourceTipBot = Join-Path $LegacyRoot 'TipBot'
     $sourceExe = Join-Path $LegacyRoot 'Streamer.bot.exe'
     $derivedActions = [System.IO.Path]::GetFullPath((Join-Path $sourceData 'actions.json'))
+    $sourceCommands = [System.IO.Path]::GetFullPath((Join-Path $sourceData 'commands.json'))
     if ([System.String]::IsNullOrWhiteSpace($ActionsPath)) {
         $ActionsPath = $derivedActions
     }
@@ -740,8 +1202,9 @@ function Invoke-Migration {
     if (-not [System.IO.File]::Exists($sourceExe) -or
         -not [System.IO.Directory]::Exists($sourceData) -or
         -not [System.IO.File]::Exists($ActionsPath) -or
+        -not [System.IO.File]::Exists($sourceCommands) -or
         -not [System.IO.Directory]::Exists($sourceTipBot)) {
-        throw 'Migration source requires Streamer.bot.exe, data/actions.json, and TipBot.'
+        throw 'Migration source requires Streamer.bot.exe, data/actions.json, data/commands.json, and TipBot.'
     }
     $fixtureMode = -not (
         [System.String]::Equals($InstallRoot, $DefaultInstallRoot, [System.StringComparison]::OrdinalIgnoreCase) -and
@@ -751,7 +1214,8 @@ function Invoke-Migration {
     # Strict package and semantic action validation must finish before the first write.
     $import = Read-VerifiedImport $ImportPath
     $live = Read-JsonDocument $ActionsPath 'Legacy actions.json'
-    $info = New-ExpectedDocument $live $import
+    $liveCommands = Read-JsonDocument $sourceCommands 'Legacy commands.json'
+    $info = New-ExpectedDocument $live $liveCommands $import
     Assert-HostClosed $LegacyRoot $fixtureMode
     Assert-SourceUnchanged $snapshot
 
@@ -797,8 +1261,8 @@ function Invoke-Migration {
             }
         }
         $stagingActions = Join-Path $stagingApp 'data\actions.json'
-        Write-AtomicUtf8Bom $stagingActions $info.Document
-        Assert-PostWriteActions $stagingActions $info $import $live $manualBackup
+        $stagingCommands = Join-Path $stagingApp 'data\commands.json'
+        Write-ProfileDocumentsWithRollback $stagingActions $stagingCommands $info $import $live $manualBackup
 
         Assert-SourceUnchanged $snapshot
         Assert-CopiedFile (Join-Path $LegacyRoot 'data\auth.db') (Join-Path $stagingApp 'data\auth.db')
@@ -819,8 +1283,9 @@ function Invoke-Migration {
             [void](Start-Process -FilePath (Join-Path $finalApp 'Streamer.bot.exe') -WorkingDirectory $finalApp)
         }
         $finalBackup = Join-Path $InstallRoot "backups\manual\$stamp"
-        Write-Host "Migration verified: central fields changed $($info.CentralChanged)/2; wrapper byteCode changed $($info.WrappersChanged)/8."
-        Write-Host "Actions preserved: $($info.ActionCount); queues: $($info.QueueCount); triggers: $($info.TriggerCount). Backup: $finalBackup"
+        Write-Host "Migration verified: central fields changed $($info.CentralChanged)/2; wrapper byteCode changed $($info.WrappersChanged)/10."
+        Write-Host "Tip-block actions/commands/triggers added: $($info.AddedActions)/$($info.AddedCommands)/$($info.AddedActions)."
+        Write-Host "Actions: $($info.OriginalActionCount) -> $($info.ActionCount); commands: $($info.OriginalCommandCount) -> $($info.CommandCount); queues: $($info.QueueCount); triggers: $($info.OriginalTriggerCount) -> $($info.TriggerCount). Backup: $finalBackup"
         Write-Host "Legacy host left untouched: $LegacyRoot"
         if (-not $NoStart) {
             Write-Host 'Streamer.bot start requested after atomic migration from InstallRoot\app.'

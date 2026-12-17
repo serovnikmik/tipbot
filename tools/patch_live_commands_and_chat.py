@@ -103,7 +103,7 @@ def load_latest_import() -> tuple[dict, dict[str, dict], dict[str, dict]]:
         refuse(f"cannot decode latest tipbot.sb: {exc}")
     imported_commands = document["data"].get("commands", [])
     if len(imported_commands) not in (4, 5):
-        refuse("latest tipbot.sb must contain the legacy four or current five single-alias native commands")
+        refuse("legacy v2.0.7 tipbot.sb must contain the four-command fixture or five single-alias native commands")
     commands: dict[str, dict] = {}
     for name, command_id, alias, _trigger_id in TIP_COMMANDS:
         command = deterministic_command(imported_commands, name, command_id, "new")

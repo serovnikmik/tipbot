@@ -40,14 +40,16 @@ namespace TipBot.Tests
             object updated = Scalar("SELECT updated_utc FROM users WHERE twitch_user_id = '100';");
             Execute(@"
 ALTER TABLE users DROP COLUMN admin_note;
-DELETE FROM schema_migrations WHERE version = 5;
+ALTER TABLE users DROP COLUMN tip_blocked;
+DROP INDEX ix_ledger_user_event_id;
+DELETE FROM schema_migrations WHERE version IN (5, 6, 7, 8);
 PRAGMA user_version = 4;");
 
             Engine = CreateEngine();
             Engine = CreateEngine();
 
-            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(5, Count("schema_migrations"));
+            Assert.AreEqual(8, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(8, Count("schema_migrations"));
             Assert.AreEqual("", Scalar("SELECT admin_note FROM users WHERE twitch_user_id = '100';"));
             Assert.AreEqual("user100", Scalar("SELECT login FROM users WHERE twitch_user_id = '100';"));
             Assert.AreEqual("User100", Scalar("SELECT display_name FROM users WHERE twitch_user_id = '100';"));

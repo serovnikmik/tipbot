@@ -21,10 +21,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)obj\BackupActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\BalanceCommandActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\ChatMessageActionSyntax.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)obj\BlockTipsActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\DonationActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\OutboxRetryActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\StartupActionSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\TipBotAdapterSyntax.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)obj\TipCommandActionSyntax.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)obj\UnblockTipsActionSyntax.cs" />
   </ItemGroup>
 </Project>

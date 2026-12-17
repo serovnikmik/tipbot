@@ -51,6 +51,20 @@ namespace TipBot
                     return paused;
                 }
 
+                if (user.TipBlocked)
+                {
+                    TipResult blocked = new TipResult
+                    {
+                        Outcome = TipOutcome.Blocked,
+                        TwitchUserId = userId,
+                        SpentBalance = BalanceKind.None,
+                        FreeBalance = user.FreeBalance,
+                        PaidBalance = user.PaidBalance
+                    };
+                    EventStore.Save(connection, SqliteDatabase.TipEvent, eventId, blocked, nowUtc);
+                    return blocked;
+                }
+
                 UserStore.UpdateChatColor(connection, userId, requestedColor, nowUtc);
                 string userColor = requestedColor ?? user.ChatColor;
 

@@ -83,7 +83,7 @@ def load_latest_import() -> tuple[dict, dict[str, dict], dict, dict, dict]:
     if len(checksum_fields) != 2 or checksum_fields[0] != hashlib.sha256(raw).hexdigest():
         refuse("latest tipbot.sb checksum mismatch")
     if len(document["data"].get("actions", [])) != 9 or len(document["data"].get("commands", [])) != 5:
-        refuse("latest tipbot.sb must contain nine deterministic actions and five commands")
+        refuse("legacy v2.0.7 tipbot.sb must contain nine deterministic actions and five commands")
     admin_action = central_patch.deterministic_action(
         document["data"]["actions"], ADMIN_ACTION_NAME, ADMIN_ACTION_ID, "new admin")
     admin_block = central_patch.single_code_block(admin_action, "new admin")

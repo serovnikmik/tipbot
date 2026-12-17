@@ -28,6 +28,8 @@ WRAPPER_SOURCES = {
     "TipBot Tip Command": "TipCommandAction.cs",
     "TipBot Balance Command": "BalanceCommandAction.cs",
     "TipBot Admin Grant": "AdminGrantAction.cs",
+    "TipBot Block Tips": "BlockTipsAction.cs",
+    "TipBot Unblock Tips": "UnblockTipsAction.cs",
     "TipBot Donation": "DonationAction.cs",
     "TipBot Outbox Retry": "OutboxRetryAction.cs",
     "TipBot Startup": "StartupAction.cs",
@@ -38,6 +40,8 @@ WRAPPER_METHODS = {
     "TipBot Tip Command": "TipCommand",
     "TipBot Balance Command": "BalanceCommand",
     "TipBot Admin Grant": "AdminGrantCommand",
+    "TipBot Block Tips": "BlockTipsCommand",
+    "TipBot Unblock Tips": "UnblockTipsCommand",
     "TipBot Donation": "ProcessDonation",
     "TipBot Outbox Retry": "RetryOutbox",
     "TipBot Startup": "Startup",
@@ -81,6 +85,9 @@ def code_block(name: str, source_name: str, central: bool = False) -> dict:
 TIP_COMMAND_NAMES = ("TipBot !tip", "TipBot !тип", "TipBot !t")
 BALANCE_COMMAND_NAME = "TipBot !скокатипов"
 ADMIN_GRANT_COMMAND_NAME = "TipBot !датьтипы"
+BLOCK_TIPS_COMMAND_NAME = "TipBot !остудить"
+UNBLOCK_TIPS_COMMAND_NAME = "TipBot !помиловать"
+MODERATION_COMMAND_NAMES = (ADMIN_GRANT_COMMAND_NAME, BLOCK_TIPS_COMMAND_NAME, UNBLOCK_TIPS_COMMAND_NAME)
 ADMIN_GRANT_GROUPS = ["Broadcaster", "Moderator"]
 
 
@@ -156,7 +163,12 @@ def build() -> dict:
     balance_command = command(BALANCE_COMMAND_NAME, "!скокатипов")
     admin_grant_command = command(ADMIN_GRANT_COMMAND_NAME, "!датьтипы", location=0,
                                   permitted_groups=ADMIN_GRANT_GROUPS)
-    commands_by_name = {c["name"]: c for c in tip_commands + [balance_command, admin_grant_command]}
+    block_tips_command = command(BLOCK_TIPS_COMMAND_NAME, "!остудить", location=0,
+                                 permitted_groups=ADMIN_GRANT_GROUPS)
+    unblock_tips_command = command(UNBLOCK_TIPS_COMMAND_NAME, "!помиловать", location=0,
+                                   permitted_groups=ADMIN_GRANT_GROUPS)
+    moderation_commands = [admin_grant_command, block_tips_command, unblock_tips_command]
+    commands_by_name = {c["name"]: c for c in tip_commands + [balance_command] + moderation_commands}
     definitions = [
         ("TipBot Code", "TipBotAdapter.cs", True, None),
         ("TipBot Chat Message", "ChatMessageAction.cs", False, None),
@@ -164,6 +176,8 @@ def build() -> dict:
          [commands_by_name[name]["id"] for name in TIP_COMMAND_NAMES]),
         ("TipBot Balance Command", "BalanceCommandAction.cs", False, [balance_command["id"]]),
         ("TipBot Admin Grant", "AdminGrantAction.cs", False, [admin_grant_command["id"]]),
+        ("TipBot Block Tips", "BlockTipsAction.cs", False, [block_tips_command["id"]]),
+        ("TipBot Unblock Tips", "UnblockTipsAction.cs", False, [unblock_tips_command["id"]]),
         ("TipBot Donation", "DonationAction.cs", False, None),
         ("TipBot Outbox Retry", "OutboxRetryAction.cs", False, None),
         ("TipBot Startup", "StartupAction.cs", False, None),
@@ -187,7 +201,7 @@ def build() -> dict:
         "data": {
             "actions": [action(n, s, queue_id, c, cmd) for n, s, c, cmd in definitions],
             "queues": [{"id": queue_id, "blocking": True, "name": QUEUE_NAME}],
-            "commands": tip_commands + [balance_command, admin_grant_command],
+            "commands": tip_commands + [balance_command] + moderation_commands,
             "websocketServers": [],
             "websocketClients": [],
             "timers": [],
@@ -208,8 +222,8 @@ def validate(document: dict, output_bytes: bytes) -> None:
     if len(data["queues"]) != 1 or data["queues"][0]["blocking"] is not True:
         raise SystemExit("Exactly one blocking TipBot State queue is required")
     queue_id = data["queues"][0]["id"]
-    if len(data["actions"]) != 9 or len(data["commands"]) != 5:
-        raise SystemExit("Unexpected action/command count; expected nine actions and five single-alias commands")
+    if len(data["actions"]) != 11 or len(data["commands"]) != 7:
+        raise SystemExit("Unexpected action/command count; expected eleven actions and seven single-alias commands")
     if any(a["queue"] != queue_id or a["concurrent"] for a in data["actions"]):
         raise SystemExit("Every adapter action must be sequential on TipBot State")
 
@@ -231,12 +245,14 @@ def validate(document: dict, output_bytes: bytes) -> None:
         raise SystemExit("Generic chat/donation triggers are deliberate host-only bindings")
 
     command_by_id = {c["id"]: c for c in data["commands"]}
-    if len(command_by_id) != 5:
+    if len(command_by_id) != 7:
         raise SystemExit("Duplicate command IDs")
     expected_bindings = [
         ("TipBot Tip Command", list(TIP_COMMAND_NAMES)),
         ("TipBot Balance Command", [BALANCE_COMMAND_NAME]),
         ("TipBot Admin Grant", [ADMIN_GRANT_COMMAND_NAME]),
+        ("TipBot Block Tips", [BLOCK_TIPS_COMMAND_NAME]),
+        ("TipBot Unblock Tips", [UNBLOCK_TIPS_COMMAND_NAME]),
     ]
     for action_name, command_names in expected_bindings:
         triggers = by_name[action_name]["triggers"]
@@ -252,13 +268,13 @@ def validate(document: dict, output_bytes: bytes) -> None:
             if (cmd["sources"] != 1 or not cmd["enabled"] or not cmd["ignoreInternal"]
                     or not cmd["ignoreBotAccount"]):
                 raise SystemExit("Commands must be enabled, Twitch-only, and ignore bot/internal messages")
-            expected_location = 0 if command_name == ADMIN_GRANT_COMMAND_NAME else 1
+            expected_location = 0 if command_name in MODERATION_COMMAND_NAMES else 1
             if cmd["location"] != expected_location or cmd["mode"] != 0:
-                raise SystemExit("Tip aliases must be Basic/Exact; admin grant must be Basic/Start for arguments")
-            if command_name == ADMIN_GRANT_COMMAND_NAME and (
+                raise SystemExit("Tip aliases must be Basic/Exact; moderation commands must be Basic/Start for arguments")
+            if command_name in MODERATION_COMMAND_NAMES and (
                     cmd["grantType"] != 0 or cmd["permittedUsers"]
                     or cmd["permittedGroups"] != ADMIN_GRANT_GROUPS):
-                raise SystemExit("Admin grant must allow only Broadcaster/Moderator native groups")
+                raise SystemExit("Moderation commands must allow only Broadcaster/Moderator native groups")
 
     central = by_name["TipBot Code"]["subActions"][0]
     if central["name"] != METHOD_COLLECTION or central["precompile"] is not True:
@@ -328,8 +344,8 @@ def main() -> None:
     print("SBAE/base64/gzip/JSON semantic round-trip: OK")
     print("Deterministic IDs/build, commands/references, blocking queue, embedded C#: OK")
     print("Central reflection-only native/SQLite/TipBot load order and framework-only references: OK")
-    print("Eight minimal wrappers dispatch once, then return true; no assembly loading/references: OK")
-    print("Exactly three native type-10 bot/no-fallback responses with null/empty Break guards: OK")
+    print("Ten minimal wrappers dispatch once, then return true; no assembly loading/references: OK")
+    print("Exactly five native type-10 bot/no-fallback responses with null/empty Break guards: OK")
     print("install.patched.sb preserved:", EXPECTED_PATCHED_SHA256)
     print("Native trigger/timer bindings intentionally left for documented host UI steps.")
 

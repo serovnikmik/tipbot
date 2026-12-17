@@ -18,7 +18,7 @@ namespace TipBot.Tests
         }
 
         [Test]
-        public void DefaultPricingAndEmptyRevenueRemainUnchangedOnSchemaFive()
+        public void DefaultPricingAndEmptyRevenueRemainUnchangedOnCurrentSchema()
         {
             DonationPricingInfo pricing = Engine.GetDonationPricing();
             AdminPanelSnapshot snapshot = Engine.GetAdminPanelSnapshot(0);
@@ -27,9 +27,12 @@ namespace TipBot.Tests
             Assert.AreEqual(50, pricing.DonationUnitRub);
             Assert.AreEqual(3, snapshot.PaidTipsPerUnit);
             Assert.AreEqual(50, snapshot.DonationUnitRub);
+            Assert.AreEqual(3, snapshot.DailyCap);
+            Assert.AreEqual(3, snapshot.InitialFree);
+            Assert.AreEqual(3, snapshot.InitialPaid);
             Assert.AreEqual("0.00", snapshot.DonationRevenueRub);
-            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(5, Count("schema_migrations"));
+            Assert.AreEqual(8, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(8, Count("schema_migrations"));
             Assert.IsNull(Scalar("SELECT value FROM app_state WHERE key = 'paid_tips_per_unit';"));
             Assert.IsNull(Scalar("SELECT value FROM app_state WHERE key = 'donation_unit_rub';"));
         }

@@ -37,6 +37,8 @@ public class CPHHost : IInlineInvokeProxy
     public TwitchUserInfoEx TwitchGetExtendedUserInfoById(string userId) { return null; }
     public TwitchUserInfoEx TwitchGetExtendedUserInfoByLogin(string login) { return null; }
     public bool ObsIsStreaming(int connection = 0) { return false; }
+    public bool ObsIsConnected(int connection = 0) { return false; }
+    public string ObsSendRaw(string requestType, string data, int connection = 0) { return "{}"; }
     public bool TryGetArg<T>(string name, out T value) { value = default(T); return false; }
     public void SetGlobalVar(string name, object value, bool persisted = false) { }
     public T GetGlobalVar<T>(string name, bool persisted = false) { return default(T); }

@@ -21,6 +21,24 @@ def old_source() -> str:
     return base64.b64encode(b"old disposable native-chat fixture source").decode("ascii")
 
 
+def pin_legacy_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "release_repo" / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "release_repo" / "streamerbot" / "tipbot.sb.sha256"
+
+
+def refuse_current_import() -> None:
+    patcher.central_patch.IMPORT = ROOT / "streamerbot" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "streamerbot" / "tipbot.sb.sha256"
+    try:
+        patcher.load_latest_import()
+    except SystemExit as exc:
+        assert "legacy v2.0.7 tipbot.sb must contain exactly 9 deterministic actions and 5 commands" in str(exc)
+    else:
+        raise AssertionError("historical native-chat patch did not refuse the current v2.0.8 import")
+    finally:
+        pin_legacy_import()
+
+
 def unrelated_action(index: int) -> dict:
     subactions = [{
         "id": f"fixture-unrelated-code-{index}", "type": 99999,
@@ -46,8 +64,11 @@ def unrelated_action(index: int) -> dict:
 
 
 def main() -> None:
+    pin_legacy_import()
+    refuse_current_import()
     imported = patcher.central_patch.decode_sb(patcher.central_patch.IMPORT.read_bytes())
     imported_actions = imported["data"]["actions"]
+    assert len(imported_actions) == 9 and len(imported["data"]["commands"]) == 5
     actions = copy.deepcopy(imported_actions)
     for action in actions:
         if action["name"] in patcher.central_patch.REQUIRED_HOST_TRIGGERS:
@@ -195,7 +216,7 @@ def main() -> None:
         assert settings_path.read_bytes() == settings_bytes
         assert len(list(root.glob("actions.json.pre-tipbot-native-chat-*.bak"))) == 2
 
-    print("Disposable native-chat patch fixture: PASS")
+    print("Disposable pinned-v2.0.7 native-chat fixture: PASS; current v2.0.8 import refused")
     print("13 actions/13 triggers verified; central + eight wrappers and exactly three native responses updated")
     print("Exact type-10 fields/indexes and null/empty If-Break guards verified; other TipBot actions code-only")
     print("Existing DA native response, commands/settings/triggers/timers/queues and unrelated fields preserved")

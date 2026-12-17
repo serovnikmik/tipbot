@@ -23,7 +23,9 @@ namespace TipBotUpdater.Tests
             "bin/System.Runtime.Serialization.Primitives.dll",
             "bin/System.Runtime.Serialization.Xml.dll",
             "config/settings.json",
-            "config/extension.local.example.json"
+            "config/extension.local.example.json",
+            "marker/index.html",
+            "assets/tip-button-inactive-112x50.png"
         };
 
         internal static Dictionary<string, byte[]> ValidFiles(string version)

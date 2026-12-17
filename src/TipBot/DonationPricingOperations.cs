@@ -29,8 +29,8 @@ namespace TipBot
 
             _database.Write(connection =>
             {
-                SetDonationPricingValue(connection, PaidTipsPerUnitKey, paidTipsPerUnit, nowUtc);
-                SetDonationPricingValue(connection, DonationUnitRubKey, donationUnitRub, nowUtc);
+                SetAppStateValue(connection, PaidTipsPerUnitKey, paidTipsPerUnit, nowUtc);
+                SetAppStateValue(connection, DonationUnitRubKey, donationUnitRub, nowUtc);
                 return true;
             });
         }
@@ -55,7 +55,7 @@ namespace TipBot
             return fallback;
         }
 
-        private static void SetDonationPricingValue(SQLiteConnection connection, string key, int value, string nowUtc)
+        private static void SetAppStateValue(SQLiteConnection connection, string key, int value, string nowUtc)
         {
             SqliteDatabase.Execute(connection, @"
 INSERT INTO app_state(key, value, updated_utc) VALUES ($key, $value, $now)

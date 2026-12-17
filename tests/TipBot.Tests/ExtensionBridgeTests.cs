@@ -126,6 +126,8 @@ namespace TipBot.Tests
                 new Uri("https://example.invalid/ws/tipbot"), ChannelId, "placeholder", handler, null));
             using (new ExtensionBridge(new Uri("wss://example.invalid/ws/tipbot"),
                 ChannelId, "placeholder", handler, null)) { }
+            using (new ExtensionBridge(new Uri("wss://example.invalid/ws/tipbot"),
+                ChannelId, "placeholder", handler, null, () => false, (request, data) => "{}")) { }
         }
     }
 }

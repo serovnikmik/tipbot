@@ -25,6 +25,10 @@ CREATE TABLE users (twitch_user_id TEXT PRIMARY KEY, login TEXT NOT NULL, displa
 CREATE TABLE daily_grants (twitch_user_id TEXT NOT NULL REFERENCES users(twitch_user_id) ON DELETE CASCADE,
  local_date TEXT NOT NULL, grant_type TEXT NOT NULL, free_granted INTEGER NOT NULL CHECK (free_granted IN (0, 1)),
  created_utc TEXT NOT NULL, PRIMARY KEY (twitch_user_id, local_date));
+CREATE TABLE ledger (ledger_id INTEGER PRIMARY KEY AUTOINCREMENT, twitch_user_id TEXT NOT NULL REFERENCES users(twitch_user_id) ON DELETE CASCADE,
+ event_type TEXT NOT NULL, event_key TEXT NOT NULL, free_delta INTEGER NOT NULL, paid_delta INTEGER NOT NULL,
+ reason TEXT NOT NULL, created_utc TEXT NOT NULL, UNIQUE (event_type, event_key));
+CREATE INDEX ix_ledger_user ON ledger(twitch_user_id, ledger_id);
 CREATE TABLE outbox (outbox_id INTEGER PRIMARY KEY AUTOINCREMENT, source_event_type TEXT NOT NULL,
  source_event_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL,
  attempts INTEGER NOT NULL, available_utc TEXT NOT NULL, claim_token TEXT NULL, claim_until_utc TEXT NULL,
@@ -41,8 +45,8 @@ PRAGMA user_version = 1;", connection)) command.ExecuteNonQuery();
 
             CreateEngine();
             CreateEngine();
-            Assert.AreEqual(5, Convert.ToInt32(Scalar("PRAGMA user_version;")));
-            Assert.AreEqual(5, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
+            Assert.AreEqual(8, Convert.ToInt32(Scalar("PRAGMA user_version;")));
+            Assert.AreEqual(8, Convert.ToInt32(Scalar("SELECT COUNT(*) FROM schema_migrations;")));
             Assert.AreEqual(1, Count("users"));
             Assert.AreEqual(1, Count("outbox"));
             Assert.AreEqual(1, Count("daily_grants"));

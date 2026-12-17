@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Patch only TipBot central reflection code/references and eight wrappers offline.
+"""Patch the historical v2.0.7 central code/references and eight wrappers offline.
 
-The Streamer.bot host must be closed. This tool is deliberately fixed to the
-existing deterministic TipBot actions and never touches any other profile file.
+The Streamer.bot host must be closed. This one-off tool is deliberately fixed to
+the legacy deterministic TipBot actions and never touches any other profile file.
+Current v2.0.8 configured-profile additions are handled by update_tipbot.ps1.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ WRAPPERS = {
     "TipBot Online Backup": ("29c87511-f1b4-5e55-b3c0-d3ca34fd737b", "OnlineBackup"),
 }
 # Older command/admin migration patches intentionally operate on the original seven.
-# The code-only current-profile patch also includes the existing admin wrapper.
+# This historical code-only patch also includes the v2.0.7 admin wrapper.
 CURRENT_WRAPPERS = dict(WRAPPERS)
 CURRENT_WRAPPERS["TipBot Admin Grant"] = (
     "a25d6603-0b4d-515c-96b5-e5280b3453c5", "AdminGrantCommand")
@@ -114,7 +115,7 @@ def load_new_code() -> tuple[dict, dict[str, dict]]:
         import_bytes = IMPORT.read_bytes()
         fields = IMPORT_SHA256.read_text(encoding="ascii").strip().split()
     except OSError as exc:
-        refuse(f"cannot read the new import/checksum: {exc}")
+        refuse(f"cannot read the legacy import/checksum: {exc}")
     if len(fields) != 2 or fields[1] != "tipbot.sb" or fields[0] != hashlib.sha256(import_bytes).hexdigest():
         refuse("tipbot.sb checksum mismatch")
     try:
@@ -124,8 +125,9 @@ def load_new_code() -> tuple[dict, dict[str, dict]]:
     if document.get("version") != 24 or document.get("exportedFrom") != "1.0.7":
         refuse("unexpected tipbot.sb schema/version")
     imported = document["data"].get("actions", [])
-    if len(imported) != 9:
-        refuse("tipbot.sb must contain the current eight wrappers plus TipBot Code")
+    imported_commands = document["data"].get("commands", [])
+    if len(imported) != 9 or len(imported_commands) != 5:
+        refuse("legacy v2.0.7 tipbot.sb must contain exactly 9 deterministic actions and 5 commands")
 
     central_name, central_id, central_subaction_id = CENTRAL
     central_action = deterministic_action(imported, central_name, central_id, "new")

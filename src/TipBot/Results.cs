@@ -22,6 +22,7 @@ namespace TipBot
         public string DisplayName { get; set; }
         public long FreeBalance { get; set; }
         public long PaidBalance { get; set; }
+        public int DailyCap { get; set; }
     }
 
     [DataContract]
@@ -47,6 +48,7 @@ namespace TipBot
         [DataMember(Order = 5)] public int Amount { get; set; }
         [DataMember(Order = 6)] public long FreeBalance { get; set; }
         [DataMember(Order = 7)] public long PaidBalance { get; set; }
+        [DataMember(Order = 8)] public int DailyCap { get; set; }
     }
 
     [DataContract]

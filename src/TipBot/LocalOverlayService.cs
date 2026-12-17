@@ -302,6 +302,13 @@ namespace TipBot
                 return;
             }
             string path = context.Request.Url.AbsolutePath;
+            if (string.Equals(path, "/extension/marker", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "GET")) return;
+                ServeFile(context.Response, Path.Combine(_contentRoot, "marker", "index.html"),
+                    "text/html; charset=utf-8", true);
+                return;
+            }
             if (string.Equals(path, "/overlay", StringComparison.Ordinal)
                 || string.Equals(path, "/overlay/", StringComparison.Ordinal))
             {
@@ -364,10 +371,22 @@ namespace TipBot
                 ProcessAdminPaid(context);
                 return;
             }
+            if (string.Equals(path, "/admin/api/daily", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessAdminDaily(context);
+                return;
+            }
             if (string.Equals(path, "/admin/api/user/note", StringComparison.Ordinal))
             {
                 if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
                 ProcessAdminUserNote(context);
+                return;
+            }
+            if (string.Equals(path, "/admin/api/user/tip-block", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessAdminUserTipBlock(context);
                 return;
             }
             if (string.Equals(path, "/admin/api/update/status", StringComparison.Ordinal))
@@ -380,6 +399,12 @@ namespace TipBot
             {
                 if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
                 ProcessAdminUpdateApply(context);
+                return;
+            }
+            if (string.Equals(path, "/admin/api/settings", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessAdminSettings(context);
                 return;
             }
             if (string.Equals(path, "/admin/api/donation-rate", StringComparison.Ordinal))
@@ -439,21 +464,27 @@ namespace TipBot
         {
             string userId = context.Request.QueryString["userId"];
             string deltaValue = context.Request.QueryString["delta"];
+            string absoluteValue = context.Request.QueryString["value"];
             string requestId = context.Request.QueryString["requestId"];
             Guid parsedRequestId;
-            if (!ValidTwitchId(userId)
-                || (!string.Equals(deltaValue, "1", StringComparison.Ordinal)
-                    && !string.Equals(deltaValue, "-1", StringComparison.Ordinal))
+            long parsedValue = 0;
+            bool hasDelta = deltaValue != null;
+            bool hasValue = absoluteValue != null;
+            bool validDelta = string.Equals(deltaValue, "1", StringComparison.Ordinal)
+                || string.Equals(deltaValue, "-1", StringComparison.Ordinal);
+            bool validValue = hasValue && long.TryParse(absoluteValue, NumberStyles.None, CultureInfo.InvariantCulture, out parsedValue);
+            if (!ValidTwitchId(userId) || hasDelta == hasValue || (hasDelta && !validDelta) || (hasValue && !validValue)
                 || !Guid.TryParseExact(requestId, "D", out parsedRequestId))
             {
-                WriteAdminError(context.Response, 400, "A numeric userId, delta of 1 or -1, and canonical requestId are required.");
+                WriteAdminError(context.Response, 400, "A numeric userId, exactly one delta of 1/-1 or non-negative value, and canonical requestId are required.");
                 return;
             }
 
             AdminPaidAdjustmentResult result = _engine.AdjustPaidBalance(new AdminPaidAdjustmentRequest
             {
                 TwitchUserId = userId,
-                Delta = deltaValue == "1" ? 1 : -1,
+                Delta = hasDelta ? (deltaValue == "1" ? 1 : -1) : 0,
+                Value = hasValue ? parsedValue : (long?)null,
                 RequestId = parsedRequestId.ToString("D")
             });
             if (result.Outcome == AdminPaidAdjustmentOutcome.UnknownUser)
@@ -470,12 +501,14 @@ namespace TipBot
             AdminPanelSnapshot snapshot = _engine.GetAdminPanelSnapshot(50);
             string login = "";
             string note = "";
+            bool tipBlocked = false;
             foreach (AdminUserEntry user in snapshot.Users)
             {
                 if (string.Equals(user.TwitchUserId, result.TwitchUserId, StringComparison.Ordinal))
                 {
                     login = user.Login;
                     note = user.Note;
+                    tipBlocked = user.TipBlocked;
                     break;
                 }
             }
@@ -491,10 +524,72 @@ namespace TipBot
                     FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
                     PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
                     Note = note,
+                    TipBlocked = tipBlocked,
                     AvatarUrl = AdminAvatarUrl(result.TwitchUserId)
                 }
             };
             WriteAdminJson(context.Response, response, 200);
+        }
+
+        private void ProcessAdminDaily(HttpListenerContext context)
+        {
+            string userId = context.Request.QueryString["userId"];
+            string deltaValue = context.Request.QueryString["delta"];
+            string absoluteValue = context.Request.QueryString["value"];
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            long parsedValue = 0;
+            bool hasDelta = deltaValue != null;
+            bool hasValue = absoluteValue != null;
+            bool validDelta = string.Equals(deltaValue, "1", StringComparison.Ordinal)
+                || string.Equals(deltaValue, "-1", StringComparison.Ordinal);
+            bool validValue = hasValue && long.TryParse(absoluteValue, NumberStyles.None, CultureInfo.InvariantCulture, out parsedValue);
+            if (!ValidTwitchId(userId) || hasDelta == hasValue || (hasDelta && !validDelta) || (hasValue && !validValue)
+                || !Guid.TryParseExact(requestId, "D", out parsedRequestId))
+            {
+                WriteAdminError(context.Response, 400, "A numeric userId, exactly one delta of 1/-1 or non-negative value, and canonical requestId are required.");
+                return;
+            }
+
+            AdminDailyAdjustmentResult result = _engine.AdjustDailyBalance(new AdminDailyAdjustmentRequest
+            {
+                TwitchUserId = userId,
+                Delta = hasDelta ? (deltaValue == "1" ? 1 : -1) : 0,
+                Value = hasValue ? parsedValue : (long?)null,
+                RequestId = parsedRequestId.ToString("D")
+            });
+            if (result.Outcome == AdminDailyAdjustmentOutcome.UnknownUser)
+            {
+                WriteAdminError(context.Response, 404, "Unknown Twitch user.");
+                return;
+            }
+            if (result.Outcome == AdminDailyAdjustmentOutcome.NoBalance)
+            {
+                WriteAdminError(context.Response, 409, "Daily balance is already zero.");
+                return;
+            }
+            if (result.Outcome == AdminDailyAdjustmentOutcome.CapReached)
+            {
+                WriteAdminError(context.Response, 409, "Daily balance has reached the current cap.");
+                return;
+            }
+
+            WriteAdminJson(context.Response, new AdminDailyResponse
+            {
+                Ok = true,
+                Duplicate = result.IsDuplicate,
+                User = new AdminUserResponse
+                {
+                    TwitchUserId = result.TwitchUserId,
+                    Login = result.Login,
+                    DisplayName = result.TargetDisplayName,
+                    FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
+                    PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = result.Note,
+                    TipBlocked = result.TipBlocked,
+                    AvatarUrl = AdminAvatarUrl(result.TwitchUserId)
+                }
+            }, 200);
         }
 
         private void ProcessAdminUserNote(HttpListenerContext context)
@@ -540,7 +635,54 @@ namespace TipBot
                     FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
                     PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
                     Note = result.Note,
+                    TipBlocked = result.TipBlocked,
                     AvatarUrl = AdminAvatarUrl(result.TwitchUserId)
+                }
+            }, 200);
+        }
+
+        private void ProcessAdminUserTipBlock(HttpListenerContext context)
+        {
+            string userId = context.Request.QueryString["userId"];
+            string blockedValue = context.Request.QueryString["blocked"];
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            if (!ValidTwitchId(userId)
+                || (!string.Equals(blockedValue, "0", StringComparison.Ordinal)
+                    && !string.Equals(blockedValue, "1", StringComparison.Ordinal))
+                || !Guid.TryParseExact(requestId, "D", out parsedRequestId))
+            {
+                WriteAdminError(context.Response, 400,
+                    "A numeric userId, blocked value of 0 or 1, and canonical requestId are required.");
+                return;
+            }
+
+            UserTipBlockResult result = _engine.SetUserTipBlocked(new UserTipBlockRequest
+            {
+                TwitchUserId = userId,
+                Blocked = blockedValue == "1",
+                RequestId = parsedRequestId.ToString("D")
+            });
+            if (result.Outcome == UserTipBlockOutcome.UnknownUser)
+            {
+                WriteAdminError(context.Response, 404, "Unknown Twitch user.");
+                return;
+            }
+
+            WriteAdminJson(context.Response, new AdminUserTipBlockResponse
+            {
+                Ok = true,
+                Duplicate = result.IsDuplicate,
+                User = new AdminUserResponse
+                {
+                    TwitchUserId = result.TwitchUserId,
+                    Login = result.Login,
+                    DisplayName = result.TargetDisplayName,
+                    FreeBalance = result.FreeBalance.ToString(CultureInfo.InvariantCulture),
+                    PaidBalance = result.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = result.Note,
+                    AvatarUrl = AdminAvatarUrl(result.TwitchUserId),
+                    TipBlocked = result.TipBlocked
                 }
             }, 200);
         }
@@ -737,6 +879,96 @@ namespace TipBot
             return string.Equals(value, version.ToString(3), StringComparison.Ordinal);
         }
 
+        private void ProcessAdminSettings(HttpListenerContext context)
+        {
+            Guid requestId;
+            int paidTipsPerUnit;
+            int donationUnitRub;
+            int dailyCap;
+            int initialFree;
+            int initialPaid;
+            int? dailyGrant;
+            if (!Guid.TryParseExact(context.Request.QueryString["requestId"], "D", out requestId)
+                || !TryStrictSetting(context.Request.QueryString["paidTipsPerUnit"], 1, out paidTipsPerUnit)
+                || !TryStrictSetting(context.Request.QueryString["donationUnitRub"], 1, out donationUnitRub)
+                || !TryStrictSetting(context.Request.QueryString["dailyCap"], 1, out dailyCap)
+                || !TryStrictSetting(context.Request.QueryString["initialFree"], 0, out initialFree)
+                || !TryStrictSetting(context.Request.QueryString["initialPaid"], 0, out initialPaid)
+                || !TryOptionalStrictSetting(context.Request.QueryString["dailyGrant"], 0, out dailyGrant)
+                || initialFree > dailyCap)
+            {
+                WriteAdminError(context.Response, 400,
+                    "A canonical requestId, positive Int32 pricing and dailyCap, nonnegative Int32 initial balances and optional dailyGrant, and initialFree <= dailyCap are required.");
+                return;
+            }
+
+            AdminSettingsResult result;
+            try
+            {
+                result = _engine.SetAdminSettings(new AdminSettingsRequest
+                {
+                    RequestId = requestId.ToString("D"),
+                    PaidTipsPerUnit = paidTipsPerUnit,
+                    DonationUnitRub = donationUnitRub,
+                    DailyCap = dailyCap,
+                    InitialFree = initialFree,
+                    InitialPaid = initialPaid,
+                    DailyGrant = dailyGrant
+                });
+            }
+            catch (OverflowException)
+            {
+                WriteAdminError(context.Response, 409, "Paid balance overflow during daily cap conversion.");
+                return;
+            }
+            WriteAdminJson(context.Response, CreateAdminSettingsResponse(result), 200);
+        }
+
+        private static bool TryStrictSetting(string value, int minimum, out int parsed)
+        {
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out parsed) && parsed >= minimum;
+        }
+
+        private static bool TryOptionalStrictSetting(string value, int minimum, out int? parsed)
+        {
+            parsed = null;
+            if (value == null) return true;
+            int parsedValue;
+            if (!TryStrictSetting(value, minimum, out parsedValue)) return false;
+            parsed = parsedValue;
+            return true;
+        }
+
+        private AdminSettingsResponse CreateAdminSettingsResponse(AdminSettingsResult result)
+        {
+            var response = new AdminSettingsResponse
+            {
+                Ok = result.Ok,
+                Duplicate = result.IsDuplicate,
+                PaidTipsPerUnit = result.PaidTipsPerUnit,
+                DonationUnitRub = result.DonationUnitRub,
+                DailyCap = result.DailyCap,
+                InitialFree = result.InitialFree,
+                InitialPaid = result.InitialPaid,
+                DailyGrant = result.DailyGrant
+            };
+            foreach (AdminUserEntry user in result.Users)
+            {
+                response.Users.Add(new AdminUserResponse
+                {
+                    TwitchUserId = user.TwitchUserId,
+                    Login = user.Login,
+                    DisplayName = user.DisplayName,
+                    FreeBalance = user.FreeBalance.ToString(CultureInfo.InvariantCulture),
+                    PaidBalance = user.PaidBalance.ToString(CultureInfo.InvariantCulture),
+                    Note = user.Note,
+                    TipBlocked = user.TipBlocked,
+                    AvatarUrl = AdminAvatarUrl(user.TwitchUserId)
+                });
+            }
+            return response;
+        }
+
         private void ProcessAdminDonationRate(HttpListenerContext context)
         {
             int paidTipsPerUnit;
@@ -834,7 +1066,11 @@ namespace TipBot
                 DonationRevenueRub = snapshot.DonationRevenueRub,
                 PaidTipsPerUnit = snapshot.PaidTipsPerUnit,
                 DonationUnitRub = snapshot.DonationUnitRub,
-                Version = snapshot.Version
+                DailyCap = snapshot.DailyCap,
+                InitialFree = snapshot.InitialFree,
+                InitialPaid = snapshot.InitialPaid,
+                Version = snapshot.Version,
+                DailyGrant = snapshot.DailyGrant
             };
             foreach (AdminUserEntry user in snapshot.Users)
             {
@@ -846,6 +1082,7 @@ namespace TipBot
                     FreeBalance = user.FreeBalance.ToString(CultureInfo.InvariantCulture),
                     PaidBalance = user.PaidBalance.ToString(CultureInfo.InvariantCulture),
                     Note = user.Note,
+                    TipBlocked = user.TipBlocked,
                     AvatarUrl = AdminAvatarUrl(user.TwitchUserId)
                 });
             }
@@ -854,7 +1091,8 @@ namespace TipBot
                 response.Recent.Add(new AdminRecentResponse
                 {
                     DisplayName = tip.DisplayName,
-                    CreatedUtc = tip.CreatedUtc
+                    CreatedUtc = tip.CreatedUtc,
+                    Status = tip.OutboxStatus
                 });
             }
             foreach (AdminDonationEntry donation in snapshot.Donations)
@@ -923,6 +1161,7 @@ namespace TipBot
             {
                 case "/assets/tip-frame.png":
                 case "/assets/tip-frame-empty.png":
+                case "/assets/tip-button-inactive-112x50.png":
                     relative = path.Substring(1);
                     contentType = "image/png";
                     return true;
@@ -1141,8 +1380,44 @@ namespace TipBot
         public int PaidTipsPerUnit { get; set; }
         [DataMember(Name = "donationUnitRub", Order = 8)]
         public int DonationUnitRub { get; set; }
-        [DataMember(Name = "version", Order = 9)]
+        [DataMember(Name = "dailyCap", Order = 9)]
+        public int DailyCap { get; set; }
+        [DataMember(Name = "initialFree", Order = 10)]
+        public int InitialFree { get; set; }
+        [DataMember(Name = "initialPaid", Order = 11)]
+        public int InitialPaid { get; set; }
+        [DataMember(Name = "version", Order = 12)]
         public string Version { get; set; }
+        [DataMember(Name = "dailyGrant", Order = 13)]
+        public int DailyGrant { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminSettingsResponse
+    {
+        public AdminSettingsResponse()
+        {
+            Users = new List<AdminUserResponse>();
+        }
+
+        [DataMember(Name = "ok", Order = 1)]
+        public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)]
+        public bool Duplicate { get; set; }
+        [DataMember(Name = "paidTipsPerUnit", Order = 3)]
+        public int PaidTipsPerUnit { get; set; }
+        [DataMember(Name = "donationUnitRub", Order = 4)]
+        public int DonationUnitRub { get; set; }
+        [DataMember(Name = "dailyCap", Order = 5)]
+        public int DailyCap { get; set; }
+        [DataMember(Name = "initialFree", Order = 6)]
+        public int InitialFree { get; set; }
+        [DataMember(Name = "initialPaid", Order = 7)]
+        public int InitialPaid { get; set; }
+        [DataMember(Name = "users", Order = 8)]
+        public List<AdminUserResponse> Users { get; private set; }
+        [DataMember(Name = "dailyGrant", Order = 9)]
+        public int DailyGrant { get; set; }
     }
 
     [DataContract]
@@ -1162,6 +1437,8 @@ namespace TipBot
         public string Note { get; set; }
         [DataMember(Name = "avatarUrl", Order = 7)]
         public string AvatarUrl { get; set; }
+        [DataMember(Name = "tipBlocked", Order = 8)]
+        public bool TipBlocked { get; set; }
     }
 
     [DataContract]
@@ -1171,6 +1448,8 @@ namespace TipBot
         public string DisplayName { get; set; }
         [DataMember(Name = "createdUtc", Order = 2)]
         public string CreatedUtc { get; set; }
+        [DataMember(Name = "status", Order = 3)]
+        public string Status { get; set; }
     }
 
     [DataContract]
@@ -1257,7 +1536,29 @@ namespace TipBot
     }
 
     [DataContract]
+    public sealed class AdminDailyResponse
+    {
+        [DataMember(Name = "ok", Order = 1)]
+        public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)]
+        public bool Duplicate { get; set; }
+        [DataMember(Name = "user", Order = 3)]
+        public AdminUserResponse User { get; set; }
+    }
+
+    [DataContract]
     public sealed class AdminUserNoteResponse
+    {
+        [DataMember(Name = "ok", Order = 1)]
+        public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)]
+        public bool Duplicate { get; set; }
+        [DataMember(Name = "user", Order = 3)]
+        public AdminUserResponse User { get; set; }
+    }
+
+    [DataContract]
+    public sealed class AdminUserTipBlockResponse
     {
         [DataMember(Name = "ok", Order = 1)]
         public bool Ok { get; set; }

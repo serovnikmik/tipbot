@@ -262,6 +262,19 @@ class HubTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replay, "success")
         self.assertEqual(len(self.bot.sent), 1)
 
+    async def test_blocked_result_resolves_and_is_cached(self) -> None:
+        await self.hub.register(CHANNEL_ID, self.bot)
+        request = asyncio.create_task(self.hub.submit(self.identity, VALID_REQUEST_ID))
+        await asyncio.sleep(0)
+        resolved = await self.hub.receive_result(
+            CHANNEL_ID, self.bot, VALID_REQUEST_ID, "blocked"
+        )
+        self.assertTrue(resolved)
+        self.assertEqual(await request, "blocked")
+        replay = await self.hub.submit(self.identity, VALID_REQUEST_ID)
+        self.assertEqual(replay, "blocked")
+        self.assertEqual(len(self.bot.sent), 1)
+
     async def test_one_inflight_per_viewer(self) -> None:
         await self.hub.register(CHANNEL_ID, self.bot)
         first = asyncio.create_task(self.hub.submit(self.identity, VALID_REQUEST_ID))
