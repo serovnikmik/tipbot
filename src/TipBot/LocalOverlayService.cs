@@ -21,6 +21,8 @@ namespace TipBot
         public const int MaxActive = 4;
         public const int HoldMilliseconds = 9000;
         private const int MaxAdminNoteBodyBytes = 4000;
+        private const int MaxStreamerAvatarBodyBytes = 16 * 1024 * 1024;
+        private const int MaxTipSoundBodyBytes = 16 * 1024 * 1024;
         internal const string DefaultUpdaterExePath = @"C:\TipStreamers.bot\updater\TipBotUpdater.exe";
 
         private readonly object _sync = new object();
@@ -29,7 +31,10 @@ namespace TipBot
         private readonly string _contentRoot;
         private readonly string _avatarCacheDirectory;
         private readonly string _updaterExePath;
+        private readonly StreamerAvatarStore _streamerAvatar;
+        private readonly TipSoundStore _tipSound;
         private readonly Func<string, string, string> _avatarResolver;
+        private int _tipSoundVolume;
         private readonly int _preferredPort;
         private readonly List<OverlayEntry> _active = new List<OverlayEntry>();
         private readonly Queue<OverlayEntry> _pending = new Queue<OverlayEntry>();
@@ -52,6 +57,9 @@ namespace TipBot
             _contentRoot = Path.GetFullPath(contentRoot);
             _avatarCacheDirectory = Path.GetFullPath(avatarCacheDirectory);
             _updaterExePath = updaterExePath;
+            _streamerAvatar = new StreamerAvatarStore(_contentRoot);
+            _tipSound = new TipSoundStore(_contentRoot);
+            _tipSoundVolume = _engine.GetTipSoundVolume();
             _avatarResolver = avatarResolver;
             _preferredPort = preferredPort;
             Directory.CreateDirectory(_avatarCacheDirectory);
@@ -234,7 +242,13 @@ namespace TipBot
         {
             lock (_sync)
             {
-                var snapshot = new OverlayQueueSnapshot { HoldMilliseconds = HoldMilliseconds };
+                var snapshot = new OverlayQueueSnapshot
+                {
+                    HoldMilliseconds = HoldMilliseconds,
+                    StreamerAvatarUrl = _streamerAvatar.Current.Url,
+                    TipSoundUrl = _tipSound.Current.Url,
+                    TipSoundVolume = _tipSoundVolume
+                };
                 foreach (OverlayEntry entry in _active) snapshot.Active.Add(Clone(entry.Alert));
                 foreach (OverlayEntry entry in _pending) snapshot.Pending.Add(Clone(entry.Alert));
                 return snapshot;
@@ -407,6 +421,12 @@ namespace TipBot
                 ProcessAdminSettings(context);
                 return;
             }
+            if (string.Equals(path, "/admin/api/commands", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessAdminCommands(context);
+                return;
+            }
             if (string.Equals(path, "/admin/api/donation-rate", StringComparison.Ordinal))
             {
                 if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
@@ -423,6 +443,48 @@ namespace TipBot
             {
                 if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
                 ProcessAdminAvatar(context);
+                return;
+            }
+            if (path.StartsWith("/admin/api/streamer-avatar", StringComparison.Ordinal))
+            {
+                if (!string.Equals(path, "/admin/api/streamer-avatar", StringComparison.Ordinal)
+                    || !RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessStreamerAvatar(context);
+                return;
+            }
+            if (string.Equals(path, "/admin/api/tip-sound/volume", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessTipSoundVolume(context);
+                return;
+            }
+            if (string.Equals(path, "/admin/api/tip-sound/reset", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessTipSoundReset(context);
+                return;
+            }
+            if (string.Equals(path, "/admin/api/tip-sound", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "POST") || !RequireAdminPost(context)) return;
+                ProcessTipSoundUpload(context);
+                return;
+            }
+            if (string.Equals(path, "/assets/tip-sound", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "GET")) return;
+                TipSoundFile sound = _tipSound.ReadCurrent();
+                context.Response.ContentType = sound.ContentType;
+                WriteBytes(context.Response, sound.Content, 200, false);
+                return;
+            }
+            if (string.Equals(path, "/assets/streamer-avatar.png", StringComparison.Ordinal)
+                || string.Equals(path, "/assets/streamer-avatar-original.png", StringComparison.Ordinal))
+            {
+                if (!RequireMethod(context, "GET")) return;
+                StreamerAvatarFile image = _streamerAvatar.ReadCurrent(path.EndsWith("-original.png", StringComparison.Ordinal));
+                context.Response.ContentType = image.ContentType;
+                WriteBytes(context.Response, image.Content, 200, false);
                 return;
             }
             if (path.StartsWith("/assets/", StringComparison.Ordinal) && TryAssetPath(path, out string relative, out string contentType))
@@ -969,6 +1031,37 @@ namespace TipBot
             return response;
         }
 
+        private void ProcessAdminCommands(HttpListenerContext context)
+        {
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            if (!Guid.TryParseExact(requestId, "D", out parsedRequestId)
+                || context.Request.ContentLength64 > 128 * 1024
+                || !string.Equals((context.Request.ContentType ?? "").Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteAdminError(context.Response, 400, "Canonical requestId and a JSON command profile are required.");
+                return;
+            }
+            try
+            {
+                using (var reader = new StreamReader(context.Request.InputStream, new UTF8Encoding(false, true)))
+                {
+                    string json = reader.ReadToEnd();
+                    var request = new ChatCommandProfileRequest
+                    {
+                        RequestId = parsedRequestId.ToString("D"),
+                        Profile = ResultJson.Deserialize<ChatCommandProfile>(json)
+                    };
+                    ChatCommandProfileResult result = _engine.SetChatCommandProfile(request);
+                    WriteAdminJson(context.Response, result, 200);
+                }
+            }
+            catch (Exception)
+            {
+                WriteAdminError(context.Response, 400, "Command profile is invalid; the previous profile was preserved.");
+            }
+        }
+
         private void ProcessAdminDonationRate(HttpListenerContext context)
         {
             int paidTipsPerUnit;
@@ -1005,6 +1098,233 @@ namespace TipBot
                 return;
             }
             WriteAdminJson(context.Response, new AdminDonationTestResponse { Ok = true, IsTest = true }, 200);
+        }
+
+        private void ProcessStreamerAvatar(HttpListenerContext context)
+        {
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            int x, y, width, height;
+            if (!Guid.TryParseExact(requestId, "D", out parsedRequestId)
+                || !int.TryParse(context.Request.QueryString["x"], NumberStyles.Integer, CultureInfo.InvariantCulture, out x)
+                || !int.TryParse(context.Request.QueryString["y"], NumberStyles.Integer, CultureInfo.InvariantCulture, out y)
+                || !int.TryParse(context.Request.QueryString["width"], NumberStyles.Integer, CultureInfo.InvariantCulture, out width)
+                || !int.TryParse(context.Request.QueryString["height"], NumberStyles.Integer, CultureInfo.InvariantCulture, out height))
+            {
+                WriteAdminError(context.Response, 400, "Canonical requestId and integer crop bounds are required.");
+                return;
+            }
+
+            string contentType = context.Request.ContentType == null ? "" : context.Request.ContentType.Split(';')[0].Trim().ToLowerInvariant();
+            bool replacement = contentType == "image/png" || contentType == "image/jpeg";
+            bool recrop = contentType.Length == 0 || contentType == "application/x-www-form-urlencoded";
+            if (!replacement && !recrop)
+            {
+                WriteAdminError(context.Response, 400, "PNG, JPEG, or an empty recrop body is required.");
+                return;
+            }
+            if (context.Request.ContentLength64 > MaxStreamerAvatarBodyBytes)
+            {
+                WriteAdminError(context.Response, 400, "Avatar image exceeds the 16 MiB limit.");
+                return;
+            }
+
+            byte[] body;
+            using (var buffer = new MemoryStream())
+            {
+                var chunk = new byte[16384];
+                while (true)
+                {
+                    int remaining = MaxStreamerAvatarBodyBytes + 1 - (int)buffer.Length;
+                    if (remaining == 0)
+                    {
+                        WriteAdminError(context.Response, 400, "Avatar image exceeds the 16 MiB limit.");
+                        return;
+                    }
+                    int read = context.Request.InputStream.Read(chunk, 0, Math.Min(chunk.Length, remaining));
+                    if (read <= 0) break;
+                    buffer.Write(chunk, 0, read);
+                    if (buffer.Length > MaxStreamerAvatarBodyBytes)
+                    {
+                        WriteAdminError(context.Response, 400, "Avatar image exceeds the 16 MiB limit.");
+                        return;
+                    }
+                }
+                body = buffer.ToArray();
+            }
+            if ((replacement && body.Length == 0) || (recrop && body.Length != 0))
+            {
+                WriteAdminError(context.Response, 400, "A replacement requires image bytes; recrop requires an empty body.");
+                return;
+            }
+
+            try
+            {
+                string previousVersion = _streamerAvatar.Current.Version;
+                StreamerAvatarInfo avatar = _streamerAvatar.Save(parsedRequestId.ToString("D"),
+                    replacement ? contentType : null, replacement ? body : null, x, y, width, height);
+                WriteAdminJson(context.Response, new StreamerAvatarMutationResponse
+                {
+                    Ok = true,
+                    Duplicate = string.Equals(previousVersion, avatar.Version, StringComparison.Ordinal),
+                    Avatar = StreamerAvatarDetails(avatar)
+                }, 200);
+            }
+            catch (ArgumentException)
+            {
+                WriteAdminError(context.Response, 400, "Avatar image or crop is invalid.");
+            }
+            catch (Exception)
+            {
+                WriteAdminError(context.Response, 500, "Avatar could not be saved; the previous avatar was preserved.");
+            }
+        }
+
+        private void ProcessTipSoundVolume(HttpListenerContext context)
+        {
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            int volume;
+            if (!Guid.TryParseExact(requestId, "D", out parsedRequestId)
+                || !int.TryParse(context.Request.QueryString["volume"], NumberStyles.None,
+                    CultureInfo.InvariantCulture, out volume) || volume < 0 || volume > 100)
+            {
+                WriteAdminError(context.Response, 400, "Canonical requestId and volume from 0 to 100 are required.");
+                return;
+            }
+            try
+            {
+                TipSoundVolumeResult result = _engine.SetTipSoundVolume(parsedRequestId.ToString("D"), volume);
+                _tipSoundVolume = result.Volume;
+                WriteAdminJson(context.Response, new TipSoundVolumeResponse
+                {
+                    Ok = true,
+                    Duplicate = result.IsDuplicate,
+                    Volume = result.Volume
+                }, 200);
+            }
+            catch (Exception)
+            {
+                WriteAdminError(context.Response, 500, "Tip sound volume could not be saved.");
+            }
+        }
+
+        private void ProcessTipSoundReset(HttpListenerContext context)
+        {
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            if (!Guid.TryParseExact(requestId, "D", out parsedRequestId))
+            {
+                WriteAdminError(context.Response, 400, "Canonical requestId is required.");
+                return;
+            }
+            try
+            {
+                string previousVersion = _tipSound.Current.Version;
+                TipSoundVolumeResult volumeResult = _engine.SetTipSoundVolume(parsedRequestId.ToString("D"), 50);
+                _tipSoundVolume = volumeResult.Volume;
+                TipSoundInfo sound = _tipSound.Reset(parsedRequestId.ToString("D"));
+                WriteAdminJson(context.Response, new TipSoundMutationResponse
+                {
+                    Ok = true,
+                    Duplicate = previousVersion == null,
+                    Sound = TipSoundDetails(sound, _tipSoundVolume)
+                }, 200);
+            }
+            catch (Exception)
+            {
+                WriteAdminError(context.Response, 500, "Default tip sound could not be restored.");
+            }
+        }
+
+        private void ProcessTipSoundUpload(HttpListenerContext context)
+        {
+            string requestId = context.Request.QueryString["requestId"];
+            Guid parsedRequestId;
+            string format = context.Request.QueryString["format"];
+            string name = context.Request.QueryString["name"];
+            if (!Guid.TryParseExact(requestId, "D", out parsedRequestId)
+                || !string.Equals(format, "mp3", StringComparison.Ordinal)
+                    && !string.Equals(format, "wav", StringComparison.Ordinal)
+                    && !string.Equals(format, "ogg", StringComparison.Ordinal)
+                || context.Request.ContentLength64 <= 0 || context.Request.ContentLength64 > MaxTipSoundBodyBytes)
+            {
+                WriteAdminError(context.Response, 400, "Canonical requestId and an MP3/WAV/OGG body up to 16 MiB are required.");
+                return;
+            }
+
+            byte[] body;
+            using (var buffer = new MemoryStream())
+            {
+                var chunk = new byte[16384];
+                while (true)
+                {
+                    int remaining = MaxTipSoundBodyBytes + 1 - (int)buffer.Length;
+                    if (remaining == 0)
+                    {
+                        WriteAdminError(context.Response, 400, "Tip sound exceeds the 16 MiB limit.");
+                        return;
+                    }
+                    int read = context.Request.InputStream.Read(chunk, 0, Math.Min(chunk.Length, remaining));
+                    if (read <= 0) break;
+                    buffer.Write(chunk, 0, read);
+                    if (buffer.Length > MaxTipSoundBodyBytes)
+                    {
+                        WriteAdminError(context.Response, 400, "Tip sound exceeds the 16 MiB limit.");
+                        return;
+                    }
+                }
+                body = buffer.ToArray();
+            }
+
+            try
+            {
+                string previousVersion = _tipSound.Current.Version;
+                TipSoundInfo sound = _tipSound.Save(parsedRequestId.ToString("D"), format, name, body);
+                WriteAdminJson(context.Response, new TipSoundMutationResponse
+                {
+                    Ok = true,
+                    Duplicate = string.Equals(previousVersion, sound.Version, StringComparison.Ordinal),
+                    Sound = TipSoundDetails(sound, _tipSoundVolume)
+                }, 200);
+            }
+            catch (ArgumentException)
+            {
+                WriteAdminError(context.Response, 400, "Tip sound file or signature is invalid; the previous sound was preserved.");
+            }
+            catch (Exception)
+            {
+                WriteAdminError(context.Response, 500, "Tip sound could not be saved; the previous sound was preserved.");
+            }
+        }
+
+        private static TipSoundDetails TipSoundDetails(TipSoundInfo sound, int volume)
+        {
+            return new TipSoundDetails
+            {
+                Version = sound.Version,
+                Name = sound.Name,
+                Url = sound.Url,
+                Format = sound.Format,
+                Size = sound.Size,
+                Volume = volume
+            };
+        }
+
+        private static StreamerAvatarDetails StreamerAvatarDetails(StreamerAvatarInfo avatar)
+        {
+            return new StreamerAvatarDetails
+            {
+                Version = avatar.Version,
+                Url = avatar.Url,
+                OriginalUrl = avatar.OriginalUrl,
+                OriginalWidth = avatar.OriginalWidth,
+                OriginalHeight = avatar.OriginalHeight,
+                CropX = avatar.CropX,
+                CropY = avatar.CropY,
+                CropWidth = avatar.CropWidth,
+                CropHeight = avatar.CropHeight
+            };
         }
 
         private void ProcessAdminAvatar(HttpListenerContext context)
@@ -1070,7 +1390,10 @@ namespace TipBot
                 InitialFree = snapshot.InitialFree,
                 InitialPaid = snapshot.InitialPaid,
                 Version = snapshot.Version,
-                DailyGrant = snapshot.DailyGrant
+                DailyGrant = snapshot.DailyGrant,
+                StreamerAvatar = StreamerAvatarDetails(_streamerAvatar.Current),
+                CommandProfile = _engine.GetChatCommandProfile(),
+                TipSound = TipSoundDetails(_tipSound.Current, _tipSoundVolume)
             };
             foreach (AdminUserEntry user in snapshot.Users)
             {
@@ -1167,6 +1490,7 @@ namespace TipBot
                     return true;
                 case "/assets/rakiyana_avatar_icon.png":
                 case "/assets/twitch-profile-icon.png":
+                case "/assets/twitch-moderator-badge.png":
                     relative = path.Substring(1);
                     contentType = "image/png";
                     return true;
@@ -1337,6 +1661,12 @@ namespace TipBot
         public List<OverlayAlert> Pending { get; private set; }
         [DataMember(Name = "holdMilliseconds", Order = 3)]
         public int HoldMilliseconds { get; set; }
+        [DataMember(Name = "streamerAvatarUrl", Order = 4)]
+        public string StreamerAvatarUrl { get; set; }
+        [DataMember(Name = "tipSoundUrl", Order = 5)]
+        public string TipSoundUrl { get; set; }
+        [DataMember(Name = "tipSoundVolume", Order = 6)]
+        public int TipSoundVolume { get; set; }
     }
 
     [DataContract]
@@ -1390,6 +1720,61 @@ namespace TipBot
         public string Version { get; set; }
         [DataMember(Name = "dailyGrant", Order = 13)]
         public int DailyGrant { get; set; }
+        [DataMember(Name = "streamerAvatar", Order = 14)]
+        public StreamerAvatarDetails StreamerAvatar { get; set; }
+        [DataMember(Name = "commandProfile", Order = 15)]
+        public ChatCommandProfile CommandProfile { get; set; }
+        [DataMember(Name = "tipSound", Order = 16)]
+        public TipSoundDetails TipSound { get; set; }
+    }
+
+    [DataContract]
+    public sealed class StreamerAvatarDetails
+    {
+        [DataMember(Name = "version", Order = 1)] public string Version { get; set; }
+        [DataMember(Name = "url", Order = 2)] public string Url { get; set; }
+        [DataMember(Name = "originalUrl", Order = 3)] public string OriginalUrl { get; set; }
+        [DataMember(Name = "originalWidth", Order = 4)] public int OriginalWidth { get; set; }
+        [DataMember(Name = "originalHeight", Order = 5)] public int OriginalHeight { get; set; }
+        [DataMember(Name = "cropX", Order = 6)] public int CropX { get; set; }
+        [DataMember(Name = "cropY", Order = 7)] public int CropY { get; set; }
+        [DataMember(Name = "cropWidth", Order = 8)] public int CropWidth { get; set; }
+        [DataMember(Name = "cropHeight", Order = 9)] public int CropHeight { get; set; }
+    }
+
+    [DataContract]
+    public sealed class TipSoundDetails
+    {
+        [DataMember(Name = "version", Order = 1)] public string Version { get; set; }
+        [DataMember(Name = "name", Order = 2)] public string Name { get; set; }
+        [DataMember(Name = "url", Order = 3)] public string Url { get; set; }
+        [DataMember(Name = "format", Order = 4)] public string Format { get; set; }
+        [DataMember(Name = "size", Order = 5)] public long Size { get; set; }
+        [DataMember(Name = "volume", Order = 6)] public int Volume { get; set; }
+    }
+
+    [DataContract]
+    public sealed class TipSoundMutationResponse
+    {
+        [DataMember(Name = "ok", Order = 1)] public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)] public bool Duplicate { get; set; }
+        [DataMember(Name = "sound", Order = 3)] public TipSoundDetails Sound { get; set; }
+    }
+
+    [DataContract]
+    public sealed class TipSoundVolumeResponse
+    {
+        [DataMember(Name = "ok", Order = 1)] public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)] public bool Duplicate { get; set; }
+        [DataMember(Name = "volume", Order = 3)] public int Volume { get; set; }
+    }
+
+    [DataContract]
+    public sealed class StreamerAvatarMutationResponse
+    {
+        [DataMember(Name = "ok", Order = 1)] public bool Ok { get; set; }
+        [DataMember(Name = "duplicate", Order = 2)] public bool Duplicate { get; set; }
+        [DataMember(Name = "avatar", Order = 3)] public StreamerAvatarDetails Avatar { get; set; }
     }
 
     [DataContract]

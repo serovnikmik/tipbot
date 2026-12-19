@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 
 import patch_live_central_reflection as central_patch
-from native_chat_schema import RESPONSE_ACTIONS, native_chat_response, native_response_guard
+from native_chat_schema import LEGACY_RESPONSE_ACTIONS as RESPONSE_ACTIONS, native_chat_response, native_response_guard
 from patch_live_commands_and_chat import write_json_atomic
 
 ACTIONS = Path(r"C:\TipStreamers.bot\app\data\actions.json")

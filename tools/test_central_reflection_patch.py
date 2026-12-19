@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import patch_live_central_reflection as patcher  # noqa: E402
-from native_chat_schema import RESPONSE_ACTIONS, native_chat_response, native_response_guard  # noqa: E402
+from native_chat_schema import LEGACY_RESPONSE_ACTIONS as RESPONSE_ACTIONS, native_chat_response, native_response_guard  # noqa: E402
 
 
 def assert_native_response_tails(actions: list[dict]) -> None:
@@ -32,8 +32,8 @@ def old_source() -> str:
 
 
 def pin_legacy_import() -> None:
-    patcher.IMPORT = ROOT / "release_repo" / "streamerbot" / "tipbot.sb"
-    patcher.IMPORT_SHA256 = ROOT / "release_repo" / "streamerbot" / "tipbot.sb.sha256"
+    patcher.IMPORT = ROOT / "tools" / "fixtures" / "v2.0.7" / "tipbot.sb"
+    patcher.IMPORT_SHA256 = ROOT / "tools" / "fixtures" / "v2.0.7" / "tipbot.sb.sha256"
 
 
 def refuse_current_import() -> None:

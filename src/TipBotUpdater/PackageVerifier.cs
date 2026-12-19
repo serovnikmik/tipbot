@@ -42,7 +42,8 @@ namespace TipBotUpdater
             "config/settings.json",
             "config/extension.local.example.json",
             "marker/index.html",
-            "assets/tip-button-inactive-112x50.png"
+            "assets/tip-button-inactive-112x50.png",
+            "assets/twitch-moderator-badge.png"
         };
 
         public static string ValidateAndExtract(string zipPath, string expectedVersion, string extractionRoot)

@@ -25,7 +25,8 @@ namespace TipBotUpdater.Tests
             "config/settings.json",
             "config/extension.local.example.json",
             "marker/index.html",
-            "assets/tip-button-inactive-112x50.png"
+            "assets/tip-button-inactive-112x50.png",
+            "assets/twitch-moderator-badge.png"
         };
 
         internal static Dictionary<string, byte[]> ValidFiles(string version)

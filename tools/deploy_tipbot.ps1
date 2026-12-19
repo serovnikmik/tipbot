@@ -75,7 +75,7 @@ if ($InstallUpdater) {
 
 $overlayFiles = @('overlay\index.html', 'admin\index.html', 'marker\index.html',
     'assets\tip-frame.png', 'assets\tip-frame-empty.png', 'assets\tip-button-inactive-112x50.png',
-    'assets\rakiyana_avatar_icon.png', 'assets\twitch-profile-icon.png',
+    'assets\rakiyana_avatar_icon.png', 'assets\twitch-profile-icon.png', 'assets\twitch-moderator-badge.png',
     'assets\fonts\radiance-light.otf', 'assets\Ui_coins.mp3')
 foreach ($name in $overlayFiles) {
     $path = Join-Path $TaskRoot $name

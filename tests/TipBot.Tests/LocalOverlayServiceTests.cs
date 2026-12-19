@@ -45,6 +45,7 @@ namespace TipBot.Tests
                 "<!doctype html><style>#marker{background:url('/assets/tip-button-inactive-112x50.png') 0 0/100% 100%;opacity:.85;pointer-events:none}</style><div id=marker></div>",
                 new UTF8Encoding(false));
             File.WriteAllBytes(Path.Combine(root, "assets", "fonts", "radiance-light.otf"), new byte[] { 4, 5, 6 });
+            File.WriteAllBytes(Path.Combine(root, "assets", "Ui_coins.mp3"), new byte[] { (byte)'I', (byte)'D', (byte)'3', 6 });
             var service = new LocalOverlayService(Engine, root, Path.Combine(root, "assets", "avatars"), resolver, 0);
             _services.Add(service);
             _contentRoots.Add(root);
@@ -159,6 +160,61 @@ namespace TipBot.Tests
         }
 
         [Test]
+        public void TipSoundRoutesPersistVolumeAndReplaceCurrentAudio()
+        {
+            LocalOverlayService service = Service();
+            service.Start();
+            Assert.AreEqual("/assets/Ui_coins.mp3", service.GetQueueSnapshot().TipSoundUrl);
+            Assert.AreEqual(50, service.GetQueueSnapshot().TipSoundVolume);
+
+            string volumeId = Guid.NewGuid().ToString("D");
+            string volume = AdminPost(service, "admin/api/tip-sound/volume?requestId=" + volumeId + "&volume=43", out HttpStatusCode volumeStatus);
+            Assert.AreEqual(HttpStatusCode.OK, volumeStatus);
+            StringAssert.Contains("\"volume\":43", volume);
+            Assert.AreEqual(43, service.GetQueueSnapshot().TipSoundVolume);
+
+            string requestId = Guid.NewGuid().ToString("D");
+            byte[] sound = { (byte)'I', (byte)'D', (byte)'3', 7, 8, 9 };
+            string path = "admin/api/tip-sound?requestId=" + requestId + "&format=mp3&name=custom.mp3";
+            string uploaded = AdminPost(service, path, out HttpStatusCode uploadStatus, request =>
+            {
+                request.ContentType = "audio/mpeg";
+                request.ContentLength = sound.Length;
+                using (Stream output = request.GetRequestStream()) output.Write(sound, 0, sound.Length);
+            });
+            Assert.AreEqual(HttpStatusCode.OK, uploadStatus);
+            StringAssert.Contains("\"name\":\"custom.mp3\"", uploaded);
+            StringAssert.Contains("\"volume\":43", uploaded);
+            Assert.AreEqual("/assets/tip-sound?v=" + requestId, service.GetQueueSnapshot().TipSoundUrl);
+            CollectionAssert.AreEqual(sound, RequestBytes(service.BaseUrl + "assets/tip-sound", "GET", out HttpStatusCode soundStatus));
+            Assert.AreEqual(HttpStatusCode.OK, soundStatus);
+
+            string duplicate = AdminPost(service, path, out HttpStatusCode duplicateStatus, request =>
+            {
+                request.ContentType = "audio/mpeg";
+                request.ContentLength = sound.Length;
+                using (Stream output = request.GetRequestStream()) output.Write(sound, 0, sound.Length);
+            });
+            Assert.AreEqual(HttpStatusCode.OK, duplicateStatus);
+            StringAssert.Contains("\"duplicate\":true", duplicate);
+
+            string snapshot = Request(service.BaseUrl + "admin/api/snapshot", "GET", out HttpStatusCode snapshotStatus);
+            Assert.AreEqual(HttpStatusCode.OK, snapshotStatus);
+            StringAssert.Contains("\"tipSound\":{\"version\":\"" + requestId + "\",\"name\":\"custom.mp3\"", snapshot);
+            StringAssert.Contains("\"volume\":43", snapshot);
+            AdminPost(service, "admin/api/tip-sound/volume?requestId=" + Guid.NewGuid().ToString("D") + "&volume=101", out HttpStatusCode invalidVolume);
+            Assert.AreEqual(HttpStatusCode.BadRequest, invalidVolume);
+            Request(service.BaseUrl + path, "POST", out HttpStatusCode forbidden);
+            Assert.AreEqual(HttpStatusCode.Forbidden, forbidden);
+            string reset = AdminPost(service, "admin/api/tip-sound/reset?requestId=" + Guid.NewGuid().ToString("D"), out HttpStatusCode resetStatus);
+            Assert.AreEqual(HttpStatusCode.OK, resetStatus);
+            StringAssert.Contains("\"name\":\"Ui_coins.mp3\"", reset);
+            Assert.AreEqual("/assets/Ui_coins.mp3", service.GetQueueSnapshot().TipSoundUrl);
+            Assert.AreEqual(50, service.GetQueueSnapshot().TipSoundVolume);
+            StringAssert.Contains("\"volume\":50", reset);
+        }
+
+        [Test]
         public void ListenerLifecycleRoutesAndCompletionAreLoopbackFunctional()
         {
             OutboxItem item = Claimed("overlay-http");
@@ -235,7 +291,8 @@ namespace TipBot.Tests
             StringAssert.Contains("Z\",\"status\":\"pending\"},{\"displayName\":\"User100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"donations\":[{\"donationId\":\"admin-donation\",\"donorName\":\"user100\",\"amountRub\":\"100\",\"createdUtc\":\"", json);
             StringAssert.Contains("\"outcome\":\"Credited\",\"creditedPaid\":\"6\",\"isTest\":false}],\"donationPaidTotal\":\"6\"", json);
-            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"dailyCap\":3,\"initialFree\":3,\"initialPaid\":3,\"version\":\"" + TipBotVersion.Current + "\",\"dailyGrant\":1}", json);
+            StringAssert.Contains("\"donationRevenueRub\":\"100.00\",\"paidTipsPerUnit\":3,\"donationUnitRub\":50,\"dailyCap\":3,\"initialFree\":3,\"initialPaid\":3,\"version\":\"" + TipBotVersion.Current + "\",\"dailyGrant\":1,\"streamerAvatar\":{\"version\":null,\"url\":\"/assets/rakiyana_avatar_icon.png\",\"originalUrl\":\"/assets/rakiyana_avatar_icon.png\",\"originalWidth\":220,\"originalHeight\":124,\"cropX\":0,\"cropY\":0,\"cropWidth\":220,\"cropHeight\":124}", json);
+            StringAssert.Contains("\"commandProfile\":{\"version\":1,\"aliases\":[", json);
             Assert.IsFalse(json.Contains("\"PaidBalance\""));
             Assert.IsFalse(json.Contains("\"paidBalance\":6"));
         }

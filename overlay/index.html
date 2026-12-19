@@ -46,6 +46,7 @@
   let latest = {active: [], pending: [], holdMilliseconds: 9000};
   let polling = false;
   let demoSequence = 0;
+  let currentStreamerAvatarUrl = '/assets/rakiyana_avatar_icon.png';
   const demoItems = [];
 
   function resize() {
@@ -86,7 +87,10 @@
     const streamer = document.createElement('img');
     streamer.className = 'avatar streamer';
     streamer.alt = '';
-    streamer.src = '/assets/rakiyana_avatar_icon.png';
+    streamer.src = currentStreamerAvatarUrl;
+    streamer.addEventListener('error', () => {
+      if (!streamer.src.endsWith('/assets/rakiyana_avatar_icon.png')) streamer.src = '/assets/rakiyana_avatar_icon.png';
+    });
 
     const viewerName = document.createElement('div');
     viewerName.className = 'name viewer';
@@ -98,11 +102,12 @@
 
     element.append(viewer, streamer, viewerName, streamerName);
     stage.appendChild(element);
-    const record = {data, element, slot, state: 'entering', holdTimer: 0, retryTimer: 0};
+    const record = {data, element, streamer, slot, state: 'entering', holdTimer: 0, retryTimer: 0};
     records.set(data.id, record);
 
-    const sound = new Audio('/assets/Ui_coins.mp3');
-    sound.volume = .8;
+    const sound = new Audio(latest.tipSoundUrl || '/assets/Ui_coins.mp3');
+    const configuredVolume = Number(latest.tipSoundVolume);
+    sound.volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(100, configuredVolume)) / 100 : .5;
     sound.play().catch(() => {});
     element.addEventListener('animationend', event => {
       if (event.animationName === 'enter-right' && record.state === 'entering') {
@@ -158,6 +163,13 @@
     render();
   }
 
+  function updateStreamerAvatar(url) {
+    const next = typeof url === 'string' && url.startsWith('/assets/') ? url : '/assets/rakiyana_avatar_icon.png';
+    if (next === currentStreamerAvatarUrl) return;
+    currentStreamerAvatarUrl = next;
+    for (const record of records.values()) record.streamer.src = next;
+  }
+
   function render() {
     const activeIds = new Set(latest.active.map(item => item.id));
     for (const record of Array.from(records.values())) {
@@ -187,6 +199,7 @@
         latest = await response.json();
       }
       if (!Array.isArray(latest.active) || !Array.isArray(latest.pending)) return;
+      updateStreamerAvatar(latest.streamerAvatarUrl);
       render();
     } catch (_) {
       // Keep existing animations; never treat a polling failure as completion.

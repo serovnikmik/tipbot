@@ -17,6 +17,8 @@ CORE = (ROOT / "src" / "TipBot" / "DonationOperations.cs").read_text(encoding="u
 ADMIN_CORE = (ROOT / "src" / "TipBot" / "AdminGrantOperations.cs").read_text(encoding="utf-8-sig")
 OVERLAY_CORE = (ROOT / "src" / "TipBot" / "LocalOverlayService.cs").read_text(encoding="utf-8-sig")
 EXTENSION_CORE = (ROOT / "src" / "TipBot" / "ExtensionBridge.cs").read_text(encoding="utf-8-sig")
+SOUND_CORE = (ROOT / "src" / "TipBot" / "TipSoundOperations.cs").read_text(encoding="utf-8-sig")
+SOUND_STORE = (ROOT / "src" / "TipBot" / "TipSoundStore.cs").read_text(encoding="utf-8-sig")
 OVERLAY_HTML = (ROOT / "overlay" / "index.html").read_text(encoding="utf-8-sig")
 INTEGRATION = (ROOT / "third_party" / "streamer.bot-donationAlerts" / "integration.cs").read_text(encoding="utf-8-sig")
 
@@ -103,7 +105,7 @@ for needle, label in [
 send_chat = SOURCE.split("private void SendChat(string message)", 1)[1].split(
     "private bool LogFailure", 1)[0]
 if (send_chat.count('CPH.SetArgument("tipBotResponse", message);') != 1
-        or SOURCE.count('CPH.SetArgument("tipBotResponse", "");') != 4
+        or SOURCE.count('CPH.SetArgument("tipBotResponse", "");') != 5
         or send_chat.count("CPH.TwitchGetBot()") != 1
         or send_chat.count("CPH.TwitchGetBroadcaster()") != 1
         or send_chat.count("CPH.LogInfo(") != 6
@@ -484,7 +486,7 @@ print("Stable external ID format: exactly 32 characters: OK")
 print("No adapter worker threads/timers/tasks; exactly one TipBot.dll extension worker; no second process: OK")
 print("Extension wss auth/64KiB fragmented transport, serialized sends, reconnect/dispose and token-safe logs: OK")
 print("Reflection-only trusted extension identity, shared blocked/chat/DTO path, EBS allowlist/frontend text and safe local config: OK")
-print("Generic chat action has no command execution: OK")
+print("Generic chat action is the sole runtime command dispatcher: OK")
 print("Central has zero TipBot/SQLite compile types/references; negative isolation checks: OK")
 print("Central explicitly loads native SQLite, managed SQLite, then TipBot; reflection unwraps exceptions: OK")
 print("All ten wrappers are minimal one-dispatch actions without LoadFrom/reflection: OK")
@@ -621,9 +623,9 @@ print("Legacy central patch retains its historical 13-action fixture, nine deter
 
 import_document = decode_sb((ROOT / "streamerbot" / "tipbot.sb").read_bytes())
 if (len(import_document["data"]["actions"]) != 11
-        or len(import_document["data"]["commands"]) != 7
+        or len(import_document["data"]["commands"]) != 0
         or len(wrappers) != 10):
-    raise SystemExit("Current import must contain eleven actions, ten wrappers and seven commands")
+    raise SystemExit("Current import must contain eleven actions, ten wrappers and zero native commands")
 native_response_count = 0
 for action in import_document["data"]["actions"]:
     native = [s for s in action["subActions"] if s.get("type") == 10]
@@ -639,8 +641,8 @@ for action in import_document["data"]["actions"]:
         native_response_count += 1
     elif native:
         raise SystemExit("Non-response TipBot action has a native response: " + action["name"])
-if native_response_count != 5 or len(RESPONSE_ACTIONS) != 5:
-    raise SystemExit("Exactly five deterministic native TipBot responses are required")
+if native_response_count != 1 or len(RESPONSE_ACTIONS) != 1:
+    raise SystemExit("Exactly one generic native TipBot response is required")
 
 native_patch = (ROOT / "tools" / "patch_live_native_chat.py").read_text(encoding="utf-8-sig")
 for needle in (
@@ -665,7 +667,7 @@ for needle in (
 ):
     if needle not in native_fixture:
         raise SystemExit("Native-chat disposable fixture coverage missing: " + needle)
-print("Deterministic .sb has exactly five guarded native bot/no-fallback type-10 responses: OK")
+print("Deterministic .sb has one guarded generic bot/no-fallback type-10 response: OK")
 print("Closed-host legacy native-chat patch retains its historical 13-action/3-response disposable fixture: OK")
 print("OAuth one-in-flight/120000 ms one-shot/disposal/stale-identity and token-flow retention contracts: OK")
 print("Closed-host DonationAlerts-only byteCode patch and source/release hash safety contracts: OK")
@@ -778,7 +780,7 @@ for branch in (paused_core, blocked_core):
             "UpdateBalances", "AddLedger", "INSERT INTO outbox", "UpdateChatColor", "ChatColorPalette.Next")):
         raise SystemExit("Paused/blocked ConsumeTip branches must not spend, mutate color, or create ledger/outbox rows")
 paused_branch = SOURCE.split('if (outcome == "Paused")', 1)[1].split('if (outcome == "NoBalance")', 1)[0]
-if "приём типов приостановлен." not in paused_branch or "DispatchPending" in paused_branch:
+if ("приём типов приостановлен." not in paused_branch and "tip.paused" not in paused_branch) or "DispatchPending" in paused_branch:
     raise SystemExit("Paused adapter branch must respond without dispatch or spending")
 for needle in (
     "/admin/api/snapshot", "/admin/api/pause", "/admin/api/paid", "/admin/api/avatar",
@@ -1130,8 +1132,18 @@ for needle in (
     if needle not in render_settings:
         raise SystemExit("Settings dirty/pending inputs must not be overwritten or double-submitted: " + needle)
 for needle in (
+    "settings-v2-card settings-donations", "settings-v2-card settings-daily", "settings-v2-card settings-new",
+    "Типы за донат", "Ежедневное пополнение", "Новый пользователь",
+    "settings-v2-formula", "settings-v2-example", "settings-v2-save", "settingsDirtyBadge",
+    "function updateSettingsPreview()", "Math.floor(120 / unit) * paid", "Math.min(cap, start + grant)",
+    "settingsDirtyBadge').classList.toggle('visible', settingsDirty)", "updateSettingsPreview();",
+):
+    if needle not in admin_html:
+        raise SystemExit("Settings card/formula/preview UI contract missing: " + needle)
+for needle in (
     "let settingsPending = false;", "let settingsDirty = false;",
-    "settingsInputIds.forEach(id => document.getElementById(id).addEventListener('input', () => { settingsDirty = true; }));",
+    "settingsInputIds.forEach(id => document.getElementById(id).addEventListener('input', () => {",
+    "settingsDirty = true;\n  updateSettingsPreview();", "}));",
 ):
     if needle not in admin_html:
         raise SystemExit("Settings dirty/pending state contract missing: " + needle)
@@ -1578,16 +1590,12 @@ for needle in (
     "$NewTipBlockActions = [ordered]@{", "TipBot Block Tips", "TipBot Unblock Tips",
     "bba1b0a9-fb96-5a63-8078-ac244af0ed1c", "BlockTipsCommand", "!остудить",
     "ab00fee9-b6d4-5bbb-9c25-b44643796f05", "UnblockTipsCommand", "!помиловать",
-    "$imported.Count -ne 11", "@($document.data.commands).Count -ne 7",
-    "Assert-NewTipBlockImport $imported @($document.data.commands)",
-    "New-ExpectedTipBlockGuard", "New-ExpectedTipBlockChatResponse", "New-ExpectedTipBlockCommand",
-    "$subActions.Count -ne 3", "$subActions[0].type -ne 99999", "$subActions[1].type -ne 120",
-    "$subActions[2].type -ne 10", "permittedGroups = @('Broadcaster', 'Moderator')",
-    "$expected.actions += (Copy-Json $importedAction)",
-    "$expectedCommands.commands += (Copy-Json $importedCommand)",
-    "Unsafe partial tip-block state", "Another command already uses the $alias alias",
-    "Tip-block trigger ID collision", "Tip-block trigger command reference collision",
-    "Internal safety diff detected an actions.json mutation outside approved code/reference/addition fields.",
+    "$imported.Count -ne 11", "@($document.data.commands).Count -ne 0",
+    "Assert-CodeOnlyAction", "Assert-NativeResponseTail",
+    "New-ExpectedNativeGuard", "New-ExpectedNativeChatResponse",
+    "commands/triggers removed", "old response tails removed", "generic responses added",
+    "Internal safety diff detected an unrelated action/trigger mutation.",
+    "Internal safety diff detected an actions.json root/timer/queue mutation.",
     "Internal safety diff detected an unrelated command mutation.",
     "Write-ProfileDocumentsWithRollback", "Restore-FullBackup", "Assert-RestoredDirectory",
     "app data and TipBot were restored byte-exactly", "wrapper byteCode changed $($info.WrappersChanged)/10",
@@ -1595,14 +1603,16 @@ for needle in (
     if needle not in updater:
         raise SystemExit("Missing one-click PowerShell updater safety contract: " + needle)
 for needle in (
-    "TemporaryDirectory", "semantic diff", "second normal update was not byte-idempotent",
+    "TemporaryDirectory", "semantically identical", "second commands write was not byte-idempotent",
     "checksum mismatch", "wrong deterministic ID/name", "host lock exists",
-    'len(imported["data"]["actions"]) == 11', 'len(imported["data"]["commands"]) == 7',
-    "Tip-block actions/commands/triggers added: 2/2/2", "Tip-block actions/commands/triggers added: 0/0/0",
-    "Checksum-consistent malformed tip-block trigger/native/command/queue imports refused: PASS",
-    "Tip-block alias collisions and action/command partial states refused before writes: PASS",
+    'len(imported["data"]["actions"]) == 11', 'imported["data"]["commands"] == []',
+    "commands/triggers removed 7/7", "old response tails removed 5; generic responses added 1",
+    "commands/triggers removed 0/0", "old response tails removed 0; generic responses added 0",
+    "Normal update: final 0 native commands/0 type-401, unrelated preserved, byte-idempotent: PASS",
+    "Malformed import command/trigger/old tail/generic response contracts refused: PASS",
+    "Partial commands, duplicate manual Chat trigger, unknown legacy response refused before writes: PASS",
     'snapshot_tree(app / "data") == before_data', 'snapshot_tree(tipbot) == before_tipbot',
-    "Post-deploy failure: full app data + TipBot DLL/UI/profile byte-exact rollback: PASS",
+    "Post-deploy failure: complete data + TipBot/profile byte-exact rollback: PASS",
 ):
     if needle not in updater_test:
         raise SystemExit("Missing disposable updater fixture contract: " + needle)
@@ -1612,13 +1622,86 @@ update_order = [normal_update.find(needle) for needle in (
 )]
 if -1 in update_order or update_order != sorted(update_order):
     raise SystemExit("Configured updater must back up before deploy/profile writes and fully restore data+TipBot on failure")
-print("Configured updater strictly validates 11 actions/10 wrappers/7 commands/5 responses, adds both tip-block bindings idempotently and rolls back data+TipBot: OK")
+print("Configured updater removes seven native commands/401 bindings/five tails, adds one generic response and rolls back data+TipBot: OK")
+
+# Streamer avatar: full original + server-derived 206:117 output, atomic data
+# generations, protected replacement/recrop and snapshot-driven OBS updates.
+avatar_store = (ROOT / "src" / "TipBot" / "StreamerAvatarStore.cs").read_text(encoding="utf-8-sig")
+tip_overlay_html = (ROOT / "overlay" / "index.html").read_text(encoding="utf-8-sig")
+for needle in (
+    "System.Drawing", "OutputWidth = 412", "OutputHeight = 234", "original.png", "cropped.png",
+    "crop.json", "MaximumBodyBytes", "MaximumDimension", "MaximumPixels", "Guid.TryParseExact",
+):
+    if needle not in avatar_store:
+        raise SystemExit("Streamer avatar full-original/crop/atomic-store contract missing: " + needle)
+for needle in (
+    'path, "/admin/api/streamer-avatar"', "ProcessStreamerAvatar(context);", "RequireAdminPost(context)",
+    'path, "/assets/streamer-avatar.png"', 'path, "/assets/streamer-avatar-original.png"',
+    "MaxStreamerAvatarBodyBytes", "Guid.TryParseExact(requestId", "StreamerAvatar = StreamerAvatarDetails(_streamerAvatar.Current)",
+    "StreamerAvatarUrl = _streamerAvatar.Current.Url",
+):
+    if needle not in OVERLAY_CORE:
+        raise SystemExit("Protected streamer avatar API/snapshot/queue contract missing: " + needle)
+for needle in (
+    "Аватарка стримера", "streamerAvatarPreview", "avatarEditButton", "avatarReplaceButton", "avatarFile",
+    "avatarEditor", "avatarSource", "avatarSelection", "avatar-handle", "avatarCropCanvas",
+    "centeredAvatarCrop", "clampAvatarCrop", "startAvatarDrag", "avatarPointerPosition",
+    "sendAvatarCrop", "URL.createObjectURL", "URL.revokeObjectURL", "avatarDropZone", "event.dataTransfer.files[0]",
+    "avatarEditorClose", "avatar-editor-actions", "min-height: 68px",
+    "form=\"rateForm\"", "if (data.streamerAvatar) streamerAvatar = data.streamerAvatar",
+):
+    if needle not in admin_html:
+        raise SystemExit("Streamer avatar card/full-image crop editor contract missing: " + needle)
+for needle in ("currentStreamerAvatarUrl", "updateStreamerAvatar(latest.streamerAvatarUrl)", "record.streamer.src = next"):
+    if needle not in tip_overlay_html:
+        raise SystemExit("Overlay must use the snapshot streamerAvatarUrl and update active alerts: " + needle)
+
+# Runtime command profile: one generic dispatcher, SQLite aliases/templates,
+# protected complete-document save and no native commands after migration.
+command_profile_core = (ROOT / "src" / "TipBot" / "ChatCommandOperations.cs").read_text(encoding="utf-8-sig")
+for needle in (
+    "GetChatCommandProfile", "SetChatCommandProfile", "chat_command_profile",
+    "ChatCommandOperations", "ChatCommandResponseKeys", "!da_connect", "!da_start", "MaxChatCommandResponseLength",
+):
+    if needle not in command_profile_core:
+        raise SystemExit("Runtime command profile storage/validation contract missing: " + needle)
+if "AdminPanelCommandProfileEvent" not in sqlite_core:
+    raise SystemExit("Missing admin-panel-command-profile event constant")
+for needle in (
+    "DispatchConfiguredChatCommand", "HasConfiguredAlias", "SendConfiguredChat", "GetChatCommandProfile",
+):
+    if needle not in SOURCE:
+        raise SystemExit("Generic runtime command dispatcher is missing: " + needle)
+for needle in (
+    'path, "/admin/api/commands"', "ProcessAdminCommands(context);", "RequireAdminPost(context)",
+    "CommandProfile = _engine.GetChatCommandProfile()",
+):
+    if needle not in OVERLAY_CORE:
+        raise SystemExit("Protected command profile API/snapshot contract missing: " + needle)
+for needle in (
+    "Стилизировать бота под себя (команды и ответы)", "commandProfileForm", "commandAliases", "commandResponses",
+    "sendCommandProfile", "commandProfileDirty", "commandProfilePending", "command-collapse", "commandRoleIcon",
+    "commandProfileDrafts", "commandProfileDrafts.size > 0", "response-edit-actions", "command-add-button svg",
+    "commandFormatText", "command-response-table", "resetDraftResponse", "defaultText",
+    "commandResponseDescriptions", "response-help-popover", "toggleResponseHelp", "command-format .moderator-badge",
+    "twitch-moderator-badge.png", "width: 38px; height: 38px", "grid-template-columns: minmax(90px, .65fr) minmax(0, 1.35fr)",
+):
+    if needle not in admin_html:
+        raise SystemExit("Command alias/response editor UI contract missing: " + needle)
+moderator_badge = (ROOT / "assets" / "twitch-moderator-badge.png").read_bytes()
+if (moderator_badge != (ROOT / "design" / "admin-settings-variants" / "moderator-twitch-assets" / "twitch-badge.png").read_bytes()
+        or moderator_badge[:8] != b"\x89PNG\r\n\x1a\n"
+        or int.from_bytes(moderator_badge[16:20], "big") != 72
+        or int.from_bytes(moderator_badge[20:24], "big") != 72):
+    raise SystemExit("Moderator icon must be the approved official 72x72 Twitch badge")
+if 'case "/assets/twitch-moderator-badge.png":' not in OVERLAY_CORE:
+    raise SystemExit("Local asset route is missing the Twitch moderator badge")
 
 version_text = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 if not re.fullmatch(r"\d+\.\d+\.\d+", version_text):
     raise SystemExit("VERSION must contain strict numeric X.Y.Z")
-if version_text != "2.0.17":
-    raise SystemExit("Approved compact daily balance release must use VERSION 2.0.17")
+if version_text != "2.0.34":
+    raise SystemExit("Approved tip sound reset release must use VERSION 2.0.34")
 version_props = (ROOT / "Directory.Build.props").read_text(encoding="utf-8-sig")
 for needle in ("InformationalVersion", "TipBotVersion", "AssemblyVersion"):
     if needle not in version_props:
@@ -1651,8 +1734,10 @@ private_references = {
 project_root = ET.parse(ROOT / "src" / "TipBot" / "TipBot.csproj").getroot()
 references = project_root.findall(".//Reference")
 references_by_name = {reference.get("Include"): reference for reference in references}
-if len(references) != len(private_references) or len(references_by_name) != len(references):
-    raise SystemExit("TipBot.csproj must contain exactly the seven explicit release-gate references")
+if len(references) != len(private_references) + 1 or len(references_by_name) != len(references):
+    raise SystemExit("TipBot.csproj must contain seven private references plus framework System.Drawing")
+if "System.Drawing" not in references_by_name:
+    raise SystemExit("TipBot.csproj must reference framework System.Drawing without a new runtime DLL")
 for name, hint_path in private_references.items():
     reference = references_by_name.get(name)
     if (reference is None or reference.findtext("Private") != "true"
@@ -1753,6 +1838,31 @@ for needle in (
 for needle in ("def verify_marker()", "verify_marker()", "production_png", "<script", "fetch("):
     if needle not in package_source:
         raise SystemExit("Friend package marker verification contract missing: " + needle)
+if package_files.get("assets/twitch-moderator-badge.png") != "assets/twitch-moderator-badge.png":
+    raise SystemExit("Friend package is missing the Twitch moderator badge")
+if '"assets/twitch-moderator-badge.png"' not in package_verifier or "assets\\twitch-moderator-badge.png" not in deploy_source:
+    raise SystemExit("Updater/deploy required payload is missing the Twitch moderator badge")
+for needle in (
+    "TipSoundStore", "/admin/api/tip-sound", "/admin/api/tip-sound/volume", "/admin/api/tip-sound/reset", "/assets/tip-sound",
+    "TipSoundVolume = _tipSoundVolume", "TipSound = TipSoundDetails", "RequireAdminPost(context)",
+    "SetTipSoundVolume(parsedRequestId.ToString(\"D\"), 50)",
+):
+    if needle not in OVERLAY_CORE:
+        raise SystemExit("Tip sound protected routes/queue/snapshot contract missing: " + needle)
+for needle in ("tip_sound_volume", "AdminPanelTipSoundVolumeEvent", "volume < 0 || volume > 100", "IsDuplicate", "if (stored == null) return 50"):
+    if needle not in SOUND_CORE:
+        raise SystemExit("Tip sound persistent volume contract missing: " + needle)
+for needle in ('"data", "tip-sound"', "MaximumBodyBytes = 16 * 1024 * 1024", "PublishPointer", "Sound signature does not match its format"):
+    if needle not in SOUND_STORE:
+        raise SystemExit("Tip sound atomic upload/signature/fallback contract missing: " + needle)
+for needle in (
+    "soundSettingsTitle", "soundVolume", "soundDropZone", "soundPlayButton", "soundReplaceButton", "soundResetButton",
+    "uploadTipSound", "sendTipSoundVolume", "data.tipSound", "audio.volume", "soundPreview", "volume: 50",
+):
+    if needle not in admin_html:
+        raise SystemExit("Tip sound admin card contract missing: " + needle)
+if "latest.tipSoundUrl" not in OVERLAY_HTML or "latest.tipSoundVolume" not in OVERLAY_HTML or ": .5" not in OVERLAY_HTML:
+    raise SystemExit("Overlay must consume current sound URL and volume from queue.json with a 50% fallback")
 
 # The adapter supplies only Streamer.bot's connection-0 delegates. The DLL polls
 # synchronously-called CPH raw requests behind one bounded, non-overlapping task.
@@ -2067,4 +2177,4 @@ sb_bytes = (ROOT / "streamerbot" / "tipbot.sb").read_bytes()
 sb_sidecar = (ROOT / "streamerbot" / "tipbot.sb.sha256").read_text(encoding="ascii")
 if sb_sidecar != hashlib.sha256(sb_bytes).hexdigest() + "  tipbot.sb\n":
     raise SystemExit("tipbot.sb checksum sidecar is stale")
-print("Release gate: seven Private=true references, ten-DLL/package/deploy/smoke/updater payloads, public example and fresh .sb export: OK")
+print("Release gate: seven Private=true references plus System.Drawing, ten-DLL/package/deploy/smoke/updater payloads, public example and fresh .sb export: OK")

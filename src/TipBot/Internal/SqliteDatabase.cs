@@ -16,6 +16,8 @@ namespace TipBot.Internal
         internal const string AdminPanelDailyEvent = "admin-panel-daily";
         internal const string AdminPanelNoteEvent = "admin-panel-note";
         internal const string AdminPanelSettingsEvent = "admin-panel-settings";
+        internal const string AdminPanelCommandProfileEvent = "admin-panel-command-profile";
+        internal const string AdminPanelTipSoundVolumeEvent = "admin-panel-tip-sound-volume";
         internal const string UserTipBlockEvent = "user-tip-block";
 
         private readonly string _connectionString;

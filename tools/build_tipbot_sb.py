@@ -82,35 +82,8 @@ def code_block(name: str, source_name: str, central: bool = False) -> dict:
     }
 
 
-TIP_COMMAND_NAMES = ("TipBot !tip", "TipBot !тип", "TipBot !t")
-BALANCE_COMMAND_NAME = "TipBot !скокатипов"
-ADMIN_GRANT_COMMAND_NAME = "TipBot !датьтипы"
-BLOCK_TIPS_COMMAND_NAME = "TipBot !остудить"
-UNBLOCK_TIPS_COMMAND_NAME = "TipBot !помиловать"
-MODERATION_COMMAND_NAMES = (ADMIN_GRANT_COMMAND_NAME, BLOCK_TIPS_COMMAND_NAME, UNBLOCK_TIPS_COMMAND_NAME)
-ADMIN_GRANT_GROUPS = ["Broadcaster", "Moderator"]
-
-
-def command_trigger(action_name: str, command_id: str, index: int) -> dict:
-    # Retain the original !tip and balance trigger IDs. Only the two newly split
-    # aliases need new deterministic trigger IDs.
-    trigger_key = action_name if index == 0 else action_name + ":" + command_id
-    return {
-        "commandId": command_id,
-        "id": fixed_id("trigger", trigger_key),
-        "type": 401,
-        "enabled": True,
-        "exclusions": [],
-    }
-
-
-def action(name: str, source_name: str, queue_id: str, central: bool = False,
-           command_ids: list[str] | None = None) -> dict:
+def action(name: str, source_name: str, queue_id: str, central: bool = False) -> dict:
     action_id = fixed_id("action", name)
-    triggers = []
-    if command_ids:
-        triggers = [command_trigger(name, command_id, index)
-                    for index, command_id in enumerate(command_ids)]
     return {
         "id": action_id,
         "queue": queue_id,
@@ -123,7 +96,7 @@ def action(name: str, source_name: str, queue_id: str, central: bool = False,
         "randomAction": False,
         "concurrent": False,
         "collapsedGroups": [],
-        "triggers": triggers,
+        "triggers": [],
         "subActions": [code_block(name, source_name, central)] + (
             [native_response_guard(name), native_chat_response(name)]
             if name in RESPONSE_ACTIONS else []
@@ -131,57 +104,20 @@ def action(name: str, source_name: str, queue_id: str, central: bool = False,
     }
 
 
-def command(name: str, alias: str, location: int = 1,
-            permitted_groups: list[str] | None = None) -> dict:
-    return {
-        "id": fixed_id("command", name),
-        "name": name,
-        "enabled": True,
-        "include": True,
-        "mode": 0,
-        "command": alias,
-        "regexExplicitCapture": False,
-        "location": location,
-        "ignoreBotAccount": True,
-        "ignoreInternal": True,
-        "sources": 1,
-        "persistCounter": False,
-        "persistUserCounter": False,
-        "caseSensitive": False,
-        "globalCooldown": 0,
-        "userCooldown": 0,
-        "group": "TipBot",
-        "grantType": 0,
-        "permittedUsers": [],
-        "permittedGroups": [] if permitted_groups is None else permitted_groups,
-    }
-
-
 def build() -> dict:
     queue_id = fixed_id("queue", QUEUE_NAME)
-    tip_commands = [command(name, name.removeprefix("TipBot ")) for name in TIP_COMMAND_NAMES]
-    balance_command = command(BALANCE_COMMAND_NAME, "!скокатипов")
-    admin_grant_command = command(ADMIN_GRANT_COMMAND_NAME, "!датьтипы", location=0,
-                                  permitted_groups=ADMIN_GRANT_GROUPS)
-    block_tips_command = command(BLOCK_TIPS_COMMAND_NAME, "!остудить", location=0,
-                                 permitted_groups=ADMIN_GRANT_GROUPS)
-    unblock_tips_command = command(UNBLOCK_TIPS_COMMAND_NAME, "!помиловать", location=0,
-                                   permitted_groups=ADMIN_GRANT_GROUPS)
-    moderation_commands = [admin_grant_command, block_tips_command, unblock_tips_command]
-    commands_by_name = {c["name"]: c for c in tip_commands + [balance_command] + moderation_commands}
     definitions = [
-        ("TipBot Code", "TipBotAdapter.cs", True, None),
-        ("TipBot Chat Message", "ChatMessageAction.cs", False, None),
-        ("TipBot Tip Command", "TipCommandAction.cs", False,
-         [commands_by_name[name]["id"] for name in TIP_COMMAND_NAMES]),
-        ("TipBot Balance Command", "BalanceCommandAction.cs", False, [balance_command["id"]]),
-        ("TipBot Admin Grant", "AdminGrantAction.cs", False, [admin_grant_command["id"]]),
-        ("TipBot Block Tips", "BlockTipsAction.cs", False, [block_tips_command["id"]]),
-        ("TipBot Unblock Tips", "UnblockTipsAction.cs", False, [unblock_tips_command["id"]]),
-        ("TipBot Donation", "DonationAction.cs", False, None),
-        ("TipBot Outbox Retry", "OutboxRetryAction.cs", False, None),
-        ("TipBot Startup", "StartupAction.cs", False, None),
-        ("TipBot Online Backup", "BackupAction.cs", False, None),
+        ("TipBot Code", "TipBotAdapter.cs", True),
+        ("TipBot Chat Message", "ChatMessageAction.cs", False),
+        ("TipBot Tip Command", "TipCommandAction.cs", False),
+        ("TipBot Balance Command", "BalanceCommandAction.cs", False),
+        ("TipBot Admin Grant", "AdminGrantAction.cs", False),
+        ("TipBot Block Tips", "BlockTipsAction.cs", False),
+        ("TipBot Unblock Tips", "UnblockTipsAction.cs", False),
+        ("TipBot Donation", "DonationAction.cs", False),
+        ("TipBot Outbox Retry", "OutboxRetryAction.cs", False),
+        ("TipBot Startup", "StartupAction.cs", False),
+        ("TipBot Online Backup", "BackupAction.cs", False),
     ]
     return {
         "meta": {
@@ -199,9 +135,9 @@ def build() -> dict:
         # 1.0.7 integration; schema/exportedFrom still explicitly remain 1.0.7.
         "minimumVersion": "1.0.0-alpha.1",
         "data": {
-            "actions": [action(n, s, queue_id, c, cmd) for n, s, c, cmd in definitions],
+            "actions": [action(n, s, queue_id, central) for n, s, central in definitions],
             "queues": [{"id": queue_id, "blocking": True, "name": QUEUE_NAME}],
-            "commands": tip_commands + [balance_command] + moderation_commands,
+            "commands": [],
             "websocketServers": [],
             "websocketClients": [],
             "timers": [],
@@ -222,8 +158,8 @@ def validate(document: dict, output_bytes: bytes) -> None:
     if len(data["queues"]) != 1 or data["queues"][0]["blocking"] is not True:
         raise SystemExit("Exactly one blocking TipBot State queue is required")
     queue_id = data["queues"][0]["id"]
-    if len(data["actions"]) != 11 or len(data["commands"]) != 7:
-        raise SystemExit("Unexpected action/command count; expected eleven actions and seven single-alias commands")
+    if len(data["actions"]) != 11 or data["commands"]:
+        raise SystemExit("Unexpected action/command count; expected eleven actions and zero native commands")
     if any(a["queue"] != queue_id or a["concurrent"] for a in data["actions"]):
         raise SystemExit("Every adapter action must be sequential on TipBot State")
 
@@ -238,43 +174,10 @@ def validate(document: dict, output_bytes: bytes) -> None:
             if (a["subActions"][1] != native_response_guard(a["name"])
                     or a["subActions"][2] != native_chat_response(a["name"])):
                 raise SystemExit("Native empty-response guard/send fields differ: " + a["name"])
-        for trigger in a["triggers"]:
-            if trigger["type"] != 401:
-                raise SystemExit("Only known native command triggers are allowed in this import")
-    if by_name["TipBot Chat Message"]["triggers"] or by_name["TipBot Donation"]["triggers"]:
-        raise SystemExit("Generic chat/donation triggers are deliberate host-only bindings")
-
-    command_by_id = {c["id"]: c for c in data["commands"]}
-    if len(command_by_id) != 7:
-        raise SystemExit("Duplicate command IDs")
-    expected_bindings = [
-        ("TipBot Tip Command", list(TIP_COMMAND_NAMES)),
-        ("TipBot Balance Command", [BALANCE_COMMAND_NAME]),
-        ("TipBot Admin Grant", [ADMIN_GRANT_COMMAND_NAME]),
-        ("TipBot Block Tips", [BLOCK_TIPS_COMMAND_NAME]),
-        ("TipBot Unblock Tips", [UNBLOCK_TIPS_COMMAND_NAME]),
-    ]
-    for action_name, command_names in expected_bindings:
-        triggers = by_name[action_name]["triggers"]
-        if len(triggers) != len(command_names):
-            raise SystemExit("Missing native command binding: " + action_name)
-        for index, (trigger, command_name) in enumerate(zip(triggers, command_names)):
-            cmd = command_by_id.get(trigger["commandId"])
-            expected_alias = command_name.removeprefix("TipBot ")
-            if not cmd or cmd["name"] != command_name or cmd["command"] != expected_alias:
-                raise SystemExit("Incorrect single-alias command/reference: " + command_name)
-            if trigger != command_trigger(action_name, cmd["id"], index):
-                raise SystemExit("Incorrect deterministic type-401 trigger: " + command_name)
-            if (cmd["sources"] != 1 or not cmd["enabled"] or not cmd["ignoreInternal"]
-                    or not cmd["ignoreBotAccount"]):
-                raise SystemExit("Commands must be enabled, Twitch-only, and ignore bot/internal messages")
-            expected_location = 0 if command_name in MODERATION_COMMAND_NAMES else 1
-            if cmd["location"] != expected_location or cmd["mode"] != 0:
-                raise SystemExit("Tip aliases must be Basic/Exact; moderation commands must be Basic/Start for arguments")
-            if command_name in MODERATION_COMMAND_NAMES and (
-                    cmd["grantType"] != 0 or cmd["permittedUsers"]
-                    or cmd["permittedGroups"] != ADMIN_GRANT_GROUPS):
-                raise SystemExit("Moderation commands must allow only Broadcaster/Moderator native groups")
+        if a["triggers"]:
+            raise SystemExit("Import actions must be unbound; host triggers are configured manually")
+    if RESPONSE_ACTIONS != {"TipBot Chat Message"}:
+        raise SystemExit("TipBot Chat Message must be the sole native response dispatcher")
 
     central = by_name["TipBot Code"]["subActions"][0]
     if central["name"] != METHOD_COLLECTION or central["precompile"] is not True:
@@ -342,10 +245,10 @@ def main() -> None:
     print("TipBot import:", OUTPUT.relative_to(ROOT))
     print("TipBot import SHA256:", digest)
     print("SBAE/base64/gzip/JSON semantic round-trip: OK")
-    print("Deterministic IDs/build, commands/references, blocking queue, embedded C#: OK")
+    print("Deterministic IDs/build, zero commands/triggers, blocking queue, embedded C#: OK")
     print("Central reflection-only native/SQLite/TipBot load order and framework-only references: OK")
     print("Ten minimal wrappers dispatch once, then return true; no assembly loading/references: OK")
-    print("Exactly five native type-10 bot/no-fallback responses with null/empty Break guards: OK")
+    print("One generic type-10 bot/no-fallback response with null/empty Break guard: OK")
     print("install.patched.sb preserved:", EXPECTED_PATCHED_SHA256)
     print("Native trigger/timer bindings intentionally left for documented host UI steps.")
 

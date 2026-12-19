@@ -154,17 +154,174 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .stats-money { font-size: 48px; letter-spacing: -2px; overflow-wrap: anywhere; }
 .stats-caption { color: #8fa285; font-size: 12px; }
 .stats-note { margin-top: 12px; color: #738595; font-size: 11px; text-align: center; }
-.settings-card { width: min(600px, 100%); min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 15px; background: #0d151e; }
-.settings-section { min-width: 0; margin: 0 0 16px; padding: 14px; border: 1px solid #263642; border-radius: 11px; }
-.settings-section legend { max-width: 100%; padding: 0 7px; color: #d6e2eb; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
-.rate-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.rate-field { display: grid; gap: 7px; min-width: 0; color: #b7c5d1; font-size: 12px; overflow-wrap: anywhere; }
-.rate-input { width: 100%; min-width: 0; padding: 10px 11px; border: 1px solid #33424f; border-radius: 9px; outline: none; background: #111d27; color: var(--text); font-variant-numeric: tabular-nums; }
-.rate-input:focus { border-color: #668554; }
-.primary-button { margin-top: 16px; padding: 9px 16px; border: 1px solid #78a852; border-radius: 9px; background: #28431f; color: #e4ffd2; font-size: 13px; font-weight: 650; }
-.primary-button:hover:not(:disabled) { background: #34562a; }
-.settings-hint { margin: 12px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-.settings-section .settings-hint { margin-top: 10px; }
+.settings-card { width: 100%; min-width: 0; }
+.settings-dirty { display: none; padding: 6px 9px; border: 1px solid #685b2c; border-radius: 7px; background: #302817; color: #f0d385; font-size: 11px; white-space: nowrap; }
+.settings-dirty.visible { display: inline-block; }
+.settings-section { min-width: 0; margin: 0 0 14px; padding: 20px 22px; border: 1px solid #2b3b49; border-radius: 15px; background: linear-gradient(145deg, #14202b, #101923); box-shadow: 0 8px 25px #0002; }
+.settings-v2-card { border-left-width: 3px; }
+.settings-donations { border-left-color: #75c9ff; }
+.settings-daily { border-left-color: var(--accent); }
+.settings-new { border-left-color: #c4a7ff; }
+.settings-v2-title { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; font-size: 16px; font-weight: 700; }
+.settings-v2-icon { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 9px; background: #ffffff0b; font-size: 16px; }
+.settings-v2-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.settings-donations .settings-v2-icon { color: #75c9ff; }
+.settings-daily .settings-v2-icon { color: var(--accent); }
+.settings-new .settings-v2-icon { color: #c4a7ff; }
+.settings-v2-description { margin: 0 0 17px 41px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.settings-v2-formula { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; border: 1px solid #2b3d4a; border-radius: 11px; background: #0b141d; }
+.settings-v2-arrow { display: flex; align-items: center; align-self: flex-end; height: 40px; color: #a6bac8; font-size: 23px; font-weight: 650; line-height: 1; }
+.settings-v2-unit { align-self: flex-end; padding-bottom: 11px; color: #d5e1ea; font-size: 14px; font-weight: 650; }
+.rate-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.rate-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #a9b7c4; font-size: 11px; overflow-wrap: anywhere; }
+.rate-field > span { padding-left: 3px; }
+.rate-input { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #3a4b59; border-radius: 9px; outline: none; background: #121f29; color: var(--text); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.settings-v2-formula .rate-field { flex: 0 1 auto; }
+.settings-v2-formula .rate-field > span { padding-left: 0; text-align: center; }
+.settings-v2-formula .rate-input { width: 92px; text-align: center; }
+.settings-donations .settings-v2-example b { color: #75c9ff; }
+.rate-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #9df45b18; }
+.settings-v2-example { margin: 12px 0 0; padding: 9px 11px; border-radius: 8px; background: #ffffff05; color: #b5c5d1; font-size: 12px; text-align: center; }
+.settings-v2-example b { color: var(--accent2); }
+.settings-v2-save { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding: 0; border: 0; background: transparent; }
+.settings-v2-summary { color: #8fa1af; font-size: 11px; line-height: 1.5; }
+.primary-button { padding: 10px 17px; border: 1px solid #b7ff83; border-radius: 9px; background: linear-gradient(#b4fa7d, #8bd84f); color: #17220f; font-size: 13px; font-weight: 750; white-space: nowrap; }
+.primary-button:hover:not(:disabled) { background: linear-gradient(#c2ff93, #99e75d); }
+.primary-button:disabled { cursor: default; }
+.settings-hint { margin: 11px 0 0; color: #7f91a1; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.settings-section .settings-hint { margin-top: 11px; }
+.settings-avatar { border-left-color: #ffc678; }
+.settings-avatar .settings-v2-icon { color: #ffc678; }
+.avatar-summary { display: flex; align-items: center; gap: 18px; }
+.avatar-current { display: block; width: 206px; max-width: 100%; aspect-ratio: 206 / 117; border: 1px solid #3a4b59; border-radius: 11px; object-fit: cover; background: #0a1118; }
+.avatar-summary-text { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.avatar-summary-text strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 13px; }
+.avatar-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.avatar-button { min-height: 34px; padding: 7px 11px; border: 1px solid #425565; border-radius: 8px; background: #17232e; color: #d4e0e9; font-size: 12px; }
+.avatar-button:hover:not(:disabled) { border-color: #ffc678; color: #ffe2b4; }
+.avatar-button.primary { border-color: #ffd39a; background: linear-gradient(#ffd493, #e9a94f); color: #2b1b08; font-weight: 700; }
+.avatar-controls .avatar-button:not(.primary) { border-color: #6b5636; background: #251f16; color: #ffd89b; }
+.avatar-editor { position: relative; margin-top: 16px; padding-top: 16px; border-top: 1px solid #2b3b49; }
+.avatar-editor-close { position: absolute; top: -19px; right: -8px; z-index: 10; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 1px solid #6b5636; border-radius: 9px; background: #251f16; color: #ffd89b; }
+.avatar-editor-close svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.avatar-editor-close:hover:not(:disabled) { border-color: #ffc678; color: #ffe2b4; }
+.avatar-editor-actions .avatar-button:last-child { margin-left: auto; }
+.avatar-workspace { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.avatar-stage { position: relative; flex: 1 1 360px; min-width: 240px; max-width: 100%; overflow: hidden; border: 1px solid #3a4b59; border-radius: 10px; background: #070d13; line-height: 0; user-select: none; }
+.avatar-stage > img { display: block; width: 100%; height: auto; max-height: 55vh; object-fit: contain; pointer-events: none; }
+.avatar-selection { position: absolute; border: 2px solid #fff; outline: 1px solid #17220f; box-shadow: 0 0 0 9999px #02070dbb, 0 0 0 2px #9df45b55; cursor: move; touch-action: none; background-image: linear-gradient(to right, transparent 33.1%, #ffffff55 33.1%, #ffffff55 33.5%, transparent 33.5%, transparent 66.1%, #ffffff55 66.1%, #ffffff55 66.5%, transparent 66.5%), linear-gradient(to bottom, transparent 33.1%, #ffffff55 33.1%, #ffffff55 33.5%, transparent 33.5%, transparent 66.1%, #ffffff55 66.1%, #ffffff55 66.5%, transparent 66.5%); }
+.avatar-selection:focus-visible { outline: 3px solid var(--accent); }
+.avatar-handle { position: absolute; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 3px; background: #17220f; touch-action: none; }
+.avatar-handle::after { content: ''; position: absolute; inset: -16px; }
+.avatar-handle[data-handle="nw"] { left: -8px; top: -8px; cursor: nwse-resize; }
+.avatar-handle[data-handle="ne"] { right: -8px; top: -8px; cursor: nesw-resize; }
+.avatar-handle[data-handle="sw"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.avatar-handle[data-handle="se"] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.avatar-live-preview { flex: 0 1 206px; min-width: 150px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.avatar-live-preview canvas { display: block; width: 100%; border: 1px solid #3a4b59; border-radius: 10px; background: #0a1118; }
+.avatar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.avatar-controls label { display: flex; align-items: center; gap: 7px; color: #aebdca; font-size: 11px; }
+.avatar-controls input[type="range"] { width: 130px; accent-color: #ffc678; }
+.avatar-nudge { display: inline-flex; gap: 3px; }
+.avatar-nudge .avatar-button { min-width: 32px; padding: 5px 8px; }
+.avatar-position { margin-left: auto; color: #8fa1af; font-size: 11px; font-variant-numeric: tabular-nums; }
+.avatar-drop { display: inline-flex; align-items: center; min-height: 68px; padding: 7px 11px; border: 1px dashed #8b6b39; border-radius: 8px; background: #ffc67808; color: #d8bd8a; font-size: 11px; cursor: pointer; }
+.avatar-drop.drag-active { border-color: #ffc678; background: #ffc67820; color: #ffe2b4; }
+.avatar-status { min-height: 16px; margin-top: 8px; color: #8fa1af; font-size: 11px; }
+.avatar-editor[hidden], .avatar-file[hidden] { display: none; }
+@media (max-width: 600px) {
+  .avatar-summary { align-items: flex-start; flex-direction: column; }
+  .avatar-stage { flex-basis: 100%; min-width: 0; }
+  .avatar-position { width: 100%; margin-left: 0; }
+}
+.settings-sound { border-left-color: #c7a1ff; }
+.settings-sound .settings-v2-icon { color: #c7a1ff; }
+.sound-current { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #3b3450; border-radius: 11px; background: #c7a1ff08; }
+.sound-play { display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 7px; min-height: 36px; padding: 7px 11px; border: 1px solid #766393; border-radius: 8px; background: #2b2340; color: #eadfff; }
+.sound-play:hover:not(:disabled) { border-color: #c7a1ff; background: #3a2d55; }
+.sound-play svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sound-current-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sound-current-meta strong { color: #eee8f8; font-size: 12px; overflow-wrap: anywhere; }
+.sound-current-meta span { color: #a99dbb; font-size: 11px; }
+.sound-volume-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.sound-volume-row label { flex: none; color: #b9accb; font-size: 11px; }
+.sound-volume-row input[type="range"] { flex: 1; min-width: 0; accent-color: #c7a1ff; }
+.sound-volume-value { min-width: 42px; color: #eadfff; font-size: 13px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.sound-actions { display: flex; align-items: center; gap: 10px; margin-top: 13px; }
+.sound-drop { display: flex; width: 100%; min-height: 68px; margin-top: 10px; align-items: center; justify-content: center; text-align: center; }
+.sound-status { min-height: 16px; margin-top: 8px; color: #a99dbb; font-size: 11px; }
+@media (max-width: 600px) { .sound-current { align-items: flex-start; flex-wrap: wrap; } .sound-actions { flex-wrap: wrap; } }
+.settings-commands { border-left-color: #75c9ff; }
+.settings-commands .settings-v2-icon { color: #75c9ff; }
+.command-collapse { margin-top: 14px; border: 1px solid #263642; border-radius: 10px; background: #0c151e; }
+.command-collapse summary { padding: 11px 12px; color: #a9d8ff; font-size: 12px; font-weight: 650; cursor: pointer; }
+.command-collapse summary::marker { color: #75c9ff; }
+.command-collapse .command-editor { padding: 0 12px 12px; }
+.command-editor { margin-top: 14px; }
+.command-format { display: flex; align-items: center; gap: 7px; margin-top: 8px; color: #8e9dad; font-size: 11px; line-height: 1.45; }
+.command-format svg { flex: none; box-sizing: border-box; width: 24px; height: 24px; padding: 4px; border: 1px solid #45647c; border-radius: 6px; background: #1b3447; color: #d0ecff; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; box-shadow: 0 0 9px #75c9ff26; }
+.command-format .moderator-badge { display: block; flex: none; width: 24px; height: 24px; border-radius: 6px; object-fit: contain; box-shadow: 0 0 9px #18a55840; }
+.command-add-button { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border: 1px solid #41627c; border-radius: 8px; background: #162a3a; color: #a9d8ff; line-height: 1; }
+.command-add-button svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.command-save-status { min-height: 16px; margin-top: 8px; color: #8fa1af; font-size: 11px; }
+.response-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.response-edit-actions { display: none; gap: 6px; }
+.response-edit-actions.visible { display: flex; }
+.response-edit-actions button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid #3c5265; border-radius: 6px; background: #13202c; color: #b7c9d8; font-size: 14px; }
+.response-edit-actions button:hover { border-color: #75c9ff; color: #d6f0ff; }
+.response-edit-actions button[data-confirm] { border-color: #4f7954; color: #b9efba; }
+.response-edit-actions button[data-cancel] { border-color: #79444b; color: #ffd0d5; }
+.response-reset { display: inline-flex; align-items: center; justify-content: center; gap: 5px; max-width: 100%; padding: 4px 6px; border: 1px solid #365066; border-radius: 6px; background: transparent; color: #9fc4dd; font-size: 10px; line-height: 1.2; }
+.response-reset:hover { border-color: #75c9ff; color: #d6f0ff; }
+.response-reset svg { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.command-situation { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.command-situation-name { min-width: 0; overflow-wrap: anywhere; }
+.response-help { display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0 0 1px 1px; border: 1px solid #365066; border-radius: 6px; background: transparent; color: #9fc4dd; font-size: 13px; line-height: 1; }
+.response-help:hover, .response-help[aria-expanded="true"] { border-color: #75c9ff; color: #d6f0ff; background: #75c9ff12; }
+.response-help-popover { position: fixed; z-index: 22; width: min(340px, calc(100vw - 16px)); max-height: min(280px, calc(100vh - 16px)); padding: 13px 15px; overflow-y: auto; border: 1px solid #45647c; border-radius: 10px; background: #162530; color: #dce8f1; box-shadow: 0 12px 40px #000c; font-size: 12px; line-height: 1.5; }
+.response-help-popover[hidden] { display: none; }
+.response-help-title { margin-bottom: 6px; color: #b9e2ff; font-size: 12px; font-weight: 700; }
+.response-help-text { color: #d0dce5; }
+.command-response input.editing { border-color: #75c9ff; box-shadow: 0 0 0 2px #75c9ff22; }
+.command-response-table { display: grid; grid-template-columns: minmax(125px, .55fr) minmax(0, 1.45fr); border: 1px solid #263642; border-radius: 9px; overflow: hidden; }
+.command-response-head { padding: 8px 10px; background: #111d27; color: #7f91a1; font-size: 10px; letter-spacing: .6px; }
+.command-response-cell { min-width: 0; padding: 8px 10px; border-top: 1px solid #22313e; color: #c5d0d9; font-size: 12px; }
+.command-response-cell input { width: 100%; }
+@media (max-width: 600px) {
+  .command-response-table { grid-template-columns: minmax(90px, .65fr) minmax(0, 1.35fr); }
+  .command-response-head, .command-response-cell { padding: 8px 7px; }
+  .response-reset { white-space: normal; }
+}
+@media (max-width: 280px) {
+  .command-response-table { grid-template-columns: minmax(0, 1fr); }
+  .command-response-head { display: none; }
+  .command-response-cell { padding: 7px; }
+  .command-response-cell:nth-child(3) { border-top: 0; }
+  .command-response-cell:nth-child(4n+3) { padding-bottom: 3px; font-weight: 650; }
+  .command-response-cell:nth-child(4n+3)::before, .command-response-cell:nth-child(4n+4)::before { display: block; margin-bottom: 4px; color: #7f91a1; font-size: 9px; font-weight: 400; letter-spacing: .5px; }
+  .command-response-cell:nth-child(4n+3)::before { content: 'СИТУАЦИЯ'; }
+  .command-response-cell:nth-child(4n+4) { padding-top: 3px; border-top: 0; }
+  .command-response-cell:nth-child(4n+4)::before { content: 'ОТВЕТ БОТА'; }
+}
+.command-response-cell input, .response-reset { box-sizing: border-box; }
+.command-operation { padding: 12px; border: 1px solid #2c3d4a; border-radius: 10px; background: #0c151e; }
+.command-operation + .command-operation { margin-top: 8px; }
+.command-operation-title { margin-bottom: 8px; color: #d6e2eb; font-size: 12px; font-weight: 650; }
+.command-operation-title small { margin-left: 6px; color: #7f91a1; font-weight: 400; }
+.command-alias-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.command-alias { display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px 4px 8px; border: 1px solid #365066; border-radius: 7px; background: #142231; color: #c5e6ff; font-size: 12px; }
+.command-alias button { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: #8fa9bd; }
+.command-alias button:hover { color: #ff9ca5; }
+.command-alias-add { display: flex; gap: 6px; margin-top: 8px; }
+.command-alias-add input, .command-response input { min-width: 0; padding: 7px 9px; border: 1px solid #33424f; border-radius: 7px; outline: none; background: #111d27; color: var(--text); font-size: 12px; }
+.command-alias-add input { width: 180px; max-width: 100%; }
+.command-alias-add button { padding: 6px 10px; border: 1px solid #41627c; border-radius: 7px; background: #162a3a; color: #a9d8ff; }
+.command-response { display: grid; grid-template-columns: minmax(150px, .55fr) minmax(0, 1.45fr); align-items: center; gap: 10px; margin-top: 7px; }
+.command-response label { color: #a9b7c4; font-size: 11px; overflow-wrap: anywhere; }
+.command-response input { width: 100%; }
+.command-response input:focus, .command-alias-add input:focus { border-color: #75c9ff; }
+.command-group-caption { margin: 18px 0 8px; color: #75c9ff; font-size: 12px; font-weight: 700; }
+@media (max-width: 600px) { .command-response { grid-template-columns: minmax(0, 1fr); gap: 5px; } }
 .modal { position: fixed; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center; background: #020609d9; backdrop-filter: blur(8px); }
 .modal.open { display: flex; }
 .modal-card { position: relative; width: min(480px, 85vw); padding: 24px; border: 1px solid #3a4a58; border-radius: 20px; background: #121d27; box-shadow: 0 25px 80px #000; }
@@ -217,8 +374,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 @media (max-width: 600px) {
   .queue-item { gap: 8px; padding: 12px 10px; }
   .stats-grid, .rate-fields { grid-template-columns: minmax(0, 1fr); }
-  .settings-card { padding: 14px; }
-  .settings-section { padding: 12px; }
+  .settings-card { padding: 0; }
+  .settings-section { padding: 14px; }
+  .settings-v2-description { margin-left: 0; }
+  .settings-v2-formula { flex-wrap: wrap; gap: 7px; }
+  .settings-v2-summary { display: none; }
+  .settings-v2-save { justify-content: flex-end; }
   .tab .icon { display: none; }
 }
 </style>
@@ -276,34 +437,103 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
       <div class="stats-note">Сюда входят только начисления за донаты, без ручной выдачи и ежедневных типов</div>
     </section>
     <section class="page" id="settings">
-      <div class="page-head"><div><h2>Настройки</h2><p>Донатные типы, ежедневный максимум и стартовые балансы новых пользователей</p></div></div>
+      <div class="page-head"><div><h2>Настройки</h2><p>Правила начисления типов — простыми формулами и примерами</p></div><span class="settings-dirty" id="settingsDirtyBadge">● Есть несохранённые изменения</span></div>
       <form class="settings-card" id="rateForm">
-        <fieldset class="settings-section">
-          <legend>Донатные типы</legend>
-          <div class="rate-fields">
-            <label class="rate-field" for="paidTipsPerUnit">X дополнительных типов<input class="rate-input" id="paidTipsPerUnit" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
-            <label class="rate-field" for="donationUnitRub">Y рублей<input class="rate-input" id="donationUnitRub" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="50" required></label>
+        <section class="settings-section settings-v2-card settings-donations" aria-labelledby="donationSettingsTitle">
+          <div class="settings-v2-title" id="donationSettingsTitle"><span class="settings-v2-icon">◆</span>Типы за донат</div>
+          <p class="settings-v2-description">Начисляются за каждую полную часть доната. Чем больше поддержка — тем больше типов.</p>
+          <div class="settings-v2-formula">
+            <label class="rate-field" for="donationUnitRub"><span>Каждые</span><input class="rate-input" id="donationUnitRub" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="50" required></label>
+            <span class="settings-v2-unit">₽</span><span class="settings-v2-arrow">→</span>
+            <label class="rate-field" for="paidTipsPerUnit"><span>Начислить</span><input class="rate-input" id="paidTipsPerUnit" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
+            <span class="settings-v2-unit">типа</span>
           </div>
-          <p class="settings-hint">За каждые целые Y рублей доната начисляется X дополнительных типов. Изменение действует только на будущие донаты.</p>
-        </fieldset>
-        <fieldset class="settings-section">
-          <legend>Ежедневные типы</legend>
+          <div class="settings-v2-example" id="donationExample"></div>
+          <p class="settings-hint">Новое правило применяется только к будущим донатам. Уже начисленные типы не изменятся.</p>
+        </section>
+        <section class="settings-section settings-v2-card settings-daily" aria-labelledby="dailySettingsTitle">
+          <div class="settings-v2-title" id="dailySettingsTitle"><span class="settings-v2-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M8 15l2.5 2.5L16 13"/></svg></span>Ежедневное пополнение</div>
+          <p class="settings-v2-description">Типы начисляются на первом сообщении зрителя в новый день, когда идёт эфир.</p>
           <div class="rate-fields">
-            <label class="rate-field" for="dailyCap">Ежедневный максимум<input class="rate-input" id="dailyCap" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
-            <label class="rate-field" for="dailyGrant">Начислять в день<input class="rate-input" id="dailyGrant" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="1" required></label>
+            <label class="rate-field" for="dailyGrant"><span>Пополнять за день</span><input class="rate-input" id="dailyGrant" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="1" required></label>
+            <label class="rate-field" for="dailyCap"><span>Максимум на балансе</span><input class="rate-input" id="dailyCap" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
           </div>
-          <p class="settings-hint">Пополнение начисляется на первом сообщении в новый локальный день во время эфира и не превышает максимум: 2/3 + 2 → 3/3 и 1/3 + 2 → 3/3. Значение 0 отключает пополнение. Увеличение максимума не пополняет текущие балансы.</p>
-        </fieldset>
-        <fieldset class="settings-section">
-          <legend>Новый пользователь</legend>
+          <div class="settings-v2-example" id="dailyExample"></div>
+          <p class="settings-hint">Пополнение 0 отключает ежедневные начисления. Увеличение максимума не пополняет текущие балансы.</p>
+        </section>
+        <section class="settings-section settings-v2-card settings-new" aria-labelledby="newUserSettingsTitle">
+          <div class="settings-v2-title" id="newUserSettingsTitle"><span class="settings-v2-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 21v-2a7 7 0 0 1 12-5M18 12v8M14 16h8"/></svg></span>Новый пользователь</div>
+          <p class="settings-v2-description">Сколько типов получает человек при первом появлении в TipBot.</p>
           <div class="rate-fields">
-            <label class="rate-field" for="initialFree">Начальные ежедневные<input class="rate-input" id="initialFree" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
-            <label class="rate-field" for="initialPaid">Начальные дополнительные<input class="rate-input" id="initialPaid" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
+            <label class="rate-field" for="initialFree"><span>Ежедневных типов</span><input class="rate-input" id="initialFree" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
+            <label class="rate-field" for="initialPaid"><span>Дополнительных типов</span><input class="rate-input" id="initialPaid" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="3" required></label>
           </div>
-          <p class="settings-hint">Стартовые балансы применяются только к пользователям, которых ещё нет в базе. Балансы существующих пользователей не изменяются.</p>
-        </fieldset>
-        <button class="primary-button" id="saveRate" type="submit">Сохранить</button>
+          <p class="settings-hint">Только для новых Twitch ID. Существующие пользователи и их балансы не изменятся.</p>
+        </section>
       </form>
+      <section class="settings-section settings-v2-card settings-avatar" aria-labelledby="avatarSettingsTitle">
+        <div class="settings-v2-title" id="avatarSettingsTitle"><span class="settings-v2-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 4 4 3-3 5 5"/></svg></span>Аватарка стримера</div>
+        <p class="settings-v2-description">Используется справа в уведомлении о типе.</p>
+        <div class="avatar-summary">
+          <img class="avatar-current" id="streamerAvatarPreview" src="/assets/rakiyana_avatar_icon.png" alt="Текущая аватарка стримера">
+          <div class="avatar-summary-text"><strong>412 × 234 PNG</strong>Готовая обрезка подставляется в OBS без дополнительной обработки.
+            <div class="avatar-actions">
+              <button class="avatar-button" id="avatarEditButton" type="button">Изменить обрезку</button>
+              <button class="avatar-button" id="avatarReplaceButton" type="button">Заменить изображение</button>
+              <span class="avatar-drop" id="avatarDropZone" role="button" tabindex="0">Перетащите PNG/JPEG сюда</span>
+            </div>
+          </div>
+        </div>
+        <input class="avatar-file" id="avatarFile" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden>
+        <div class="avatar-editor" id="avatarEditor" hidden>
+          <button class="avatar-editor-close" id="avatarEditorClose" type="button" title="Закрыть редактирование" aria-label="Закрыть редактирование"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          <div class="avatar-workspace">
+            <div class="avatar-stage" id="avatarStage">
+              <img id="avatarSource" alt="Полный исходник для обрезки">
+              <div class="avatar-selection" id="avatarSelection" tabindex="0" role="region" aria-label="Область обрезки. Стрелки перемещают, плюс и минус меняют масштаб, 0 центрирует.">
+                <div class="avatar-handle" data-handle="nw"></div><div class="avatar-handle" data-handle="ne"></div>
+                <div class="avatar-handle" data-handle="sw"></div><div class="avatar-handle" data-handle="se"></div>
+              </div>
+            </div>
+            <div class="avatar-live-preview">Так будет выглядеть уведомление:<canvas id="avatarCropCanvas" width="412" height="234" aria-label="Предпросмотр обрезки"></canvas><div class="avatar-position" id="avatarPosition"></div></div>
+          </div>
+          <div class="avatar-controls">
+            <label>Масштаб <input id="avatarZoom" type="range" min="50" max="200" value="100" step="1"></label>
+            <button class="avatar-button" id="avatarZoomOut" type="button" title="Уменьшить масштаб">−</button>
+            <button class="avatar-button" id="avatarZoomIn" type="button" title="Увеличить масштаб">+</button>
+            <span class="avatar-nudge"><button class="avatar-button" data-nudge="left" type="button">←</button><button class="avatar-button" data-nudge="up" type="button">↑</button><button class="avatar-button" data-nudge="down" type="button">↓</button><button class="avatar-button" data-nudge="right" type="button">→</button></span>
+            <button class="avatar-button" id="avatarCenter" type="button">По центру</button>
+          </div>
+          <div class="avatar-controls avatar-editor-actions">
+            <button class="avatar-button primary" id="avatarApply" type="button">Применить обрезку</button>
+            <button class="avatar-button" id="avatarCancel" type="button">Отмена</button>
+          </div>
+          <div class="avatar-status" id="avatarStatus" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+      <section class="settings-section settings-v2-card settings-sound" aria-labelledby="soundSettingsTitle">
+        <div class="settings-v2-title" id="soundSettingsTitle"><span class="settings-v2-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></span>Звук уведомления</div>
+        <p class="settings-v2-description">Проигрывается при появлении нового типа на стриме.</p>
+        <div class="sound-current">
+          <button class="sound-play" id="soundPlayButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z"/></svg><span id="soundPlayLabel">Прослушать</span></button>
+          <div class="sound-current-meta"><strong id="soundName">Ui_coins.mp3</strong><span id="soundDetails">MP3</span></div>
+        </div>
+        <audio id="soundPreview" preload="none"></audio>
+        <div class="sound-volume-row"><label for="soundVolume">Громкость</label><input id="soundVolume" type="range" min="0" max="100" step="1" value="50"><output class="sound-volume-value" id="soundVolumeValue" for="soundVolume">50%</output></div>
+        <p class="settings-hint">Громкость применяется и к прослушиванию, и к новым уведомлениям в OBS.</p>
+        <div class="sound-actions"><button class="avatar-button" id="soundReplaceButton" type="button">Заменить звук</button><button class="avatar-button" id="soundResetButton" type="button">По умолчанию</button></div>
+        <span class="avatar-drop sound-drop" id="soundDropZone" role="button" tabindex="0">Перетащите MP3, WAV или OGG сюда</span>
+        <input id="soundFile" type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/ogg,.mp3,.wav,.ogg" hidden>
+        <div class="sound-status" id="soundStatus" role="status" aria-live="polite"></div>
+      </section>
+      <form class="settings-section settings-v2-card settings-commands" id="commandProfileForm" aria-labelledby="commandSettingsTitle">
+        <div class="settings-v2-title" id="commandSettingsTitle"><span class="settings-v2-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM9 8l-2 2 2 2M15 8l2 2-2 2M13 7l-2 6"/></svg></span>Стилизировать бота под себя (команды и ответы)</div>
+        <p class="settings-v2-description">Стилизировать бота под себя (команды и ответы)</p>
+        <details class="command-collapse"><summary>Команды и aliases</summary><div class="command-editor" id="commandAliases"></div></details>
+        <details class="command-collapse"><summary>Ответы бота</summary><div class="command-editor" id="commandResponses"></div></details>
+        <div class="command-save-status" id="commandSaveStatus" role="status" aria-live="polite"></div>
+      </form>
+      <div class="settings-v2-save"><span class="settings-v2-summary" id="settingsSummary"></span><button class="primary-button" id="saveRate" form="rateForm" type="submit">Сохранить изменения</button></div>
     </section>
   </div>
 </main>
@@ -330,6 +560,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   </div>
 </div>
 <div class="nick-popover" id="nickPopover" role="dialog" aria-label="Полный ник" tabindex="-1" hidden></div>
+<div class="response-help-popover" id="responseHelpPopover" role="dialog" aria-label="Описание ситуации" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 'use strict';
@@ -380,6 +611,18 @@ let toastTimer;
 let nickPopoverUserId = null;
 let nickPopoverAnchor = null;
 let balanceEdit = null;
+let streamerAvatar = null;
+let tipSound = null;
+let soundPending = false;
+let soundVolumeDirty = false;
+let avatarEditor = null;
+let avatarPending = false;
+let commandProfile = null;
+let commandProfileDirty = false;
+let commandProfilePending = false;
+let commandProfileDrafts = new Map();
+let responseHelpKey = null;
+let responseHelpAnchor = null;
 
 const rows = document.getElementById('userRows');
 const search = document.getElementById('search');
@@ -396,6 +639,7 @@ const noteEdit = document.getElementById('noteEdit');
 const noteSave = document.getElementById('noteSave');
 const noteCancel = document.getElementById('noteCancel');
 const nickPopover = document.getElementById('nickPopover');
+const responseHelpPopover = document.getElementById('responseHelpPopover');
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -588,6 +832,7 @@ function positionNickPopover() {
 }
 
 function toggleNickPopover(user, button) {
+  closeResponseHelpPopover();
   if (nickPopoverUserId === user.twitchUserId && !nickPopover.hidden) {
     closeNickPopover(true);
     return;
@@ -600,6 +845,65 @@ function toggleNickPopover(user, button) {
   nickPopover.hidden = false;
   button.setAttribute('aria-expanded', 'true');
   positionNickPopover();
+}
+
+function findResponseHelpButton(key) {
+  return Array.from(document.querySelectorAll('.response-help'))
+    .find(button => button.dataset.responseHelp === key) || null;
+}
+
+function closeResponseHelpPopover(restoreFocus = false) {
+  const key = responseHelpKey;
+  responseHelpKey = null;
+  responseHelpAnchor = null;
+  responseHelpPopover.hidden = true;
+  document.querySelectorAll('.response-help[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+  if (restoreFocus && key !== null) {
+    const freshButton = findResponseHelpButton(key);
+    if (freshButton) freshButton.focus();
+  }
+}
+
+function positionResponseHelpPopover() {
+  if (responseHelpKey === null || responseHelpPopover.hidden || !responseHelpAnchor) return;
+  if (!responseHelpAnchor.isConnected || !responseHelpAnchor.getClientRects().length) {
+    closeResponseHelpPopover();
+    return;
+  }
+  responseHelpPopover.style.visibility = 'hidden';
+  responseHelpPopover.style.left = '0px';
+  responseHelpPopover.style.top = '0px';
+  const anchorRect = responseHelpAnchor.getBoundingClientRect();
+  const popoverRect = responseHelpPopover.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth;
+  const viewportHeight = window.innerHeight;
+  const margin = 8;
+  const gap = 6;
+  const left = Math.min(Math.max(margin, anchorRect.left), Math.max(margin, viewportWidth - popoverRect.width - margin));
+  let top = anchorRect.bottom + gap;
+  if (top + popoverRect.height > viewportHeight - margin) top = anchorRect.top - popoverRect.height - gap;
+  top = Math.min(Math.max(margin, top), Math.max(margin, viewportHeight - popoverRect.height - margin));
+  responseHelpPopover.style.left = left + 'px';
+  responseHelpPopover.style.top = top + 'px';
+  responseHelpPopover.style.visibility = 'visible';
+}
+
+function toggleResponseHelp(response, button) {
+  if (responseHelpKey === response.key && !responseHelpPopover.hidden) {
+    closeResponseHelpPopover(true);
+    return;
+  }
+  closeNickPopover();
+  closeResponseHelpPopover();
+  responseHelpKey = response.key;
+  responseHelpAnchor = button;
+  responseHelpPopover.replaceChildren(
+    element('div', 'response-help-title', commandResponseLabels[response.key] || response.key),
+    element('div', 'response-help-text', commandResponseDescriptions[response.key] || 'Описание для этой ситуации пока не добавлено.')
+  );
+  responseHelpPopover.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  positionResponseHelpPopover();
 }
 
 const maxPaidBalance = 9223372036854775807n;
@@ -940,6 +1244,52 @@ function applyCanonicalSettings(data) {
   state.initialPaid = Number(data.initialPaid);
 }
 
+function settingsPreviewValue(id) {
+  const value = Number(document.getElementById(id).value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : state[id];
+}
+
+function settingsTipWord(value) {
+  const mod100 = value % 100;
+  const mod10 = value % 10;
+  if (mod100 >= 11 && mod100 <= 14) return 'типов';
+  if (mod10 === 1) return 'тип';
+  if (mod10 >= 2 && mod10 <= 4) return 'типа';
+  return 'типов';
+}
+
+function setSettingsExample(id, parts) {
+  const target = document.getElementById(id);
+  target.textContent = '';
+  parts.forEach(part => {
+    if (part && typeof part === 'object' && 'strong' in part) target.append(element('b', '', part.strong));
+    else target.append(document.createTextNode(String(part)));
+  });
+}
+
+function updateSettingsPreview() {
+  const paid = settingsPreviewValue('paidTipsPerUnit');
+  const unit = Math.max(1, settingsPreviewValue('donationUnitRub'));
+  const cap = Math.max(1, settingsPreviewValue('dailyCap'));
+  const grant = settingsPreviewValue('dailyGrant');
+  const initialFree = settingsPreviewValue('initialFree');
+  const initialPaid = settingsPreviewValue('initialPaid');
+  const credited = Math.floor(120 / unit) * paid;
+  const start = Math.max(0, cap - 1);
+  const result = Math.min(cap, start + grant);
+  setSettingsExample('donationExample', ['Например: ', { strong: '120 ₽' }, ' → ', { strong: credited + ' доп. ' + settingsTipWord(credited) }]);
+  setSettingsExample('dailyExample', ['Например: ', { strong: start + '/' + cap }, ' + ', { strong: String(grant) }, ' → ', { strong: result + '/' + cap }]);
+  const summary = document.getElementById('settingsSummary');
+  summary.textContent = '';
+  summary.append(
+    document.createTextNode(unit + ' ₽ → ' + paid + ' ' + settingsTipWord(paid) + ' · ежедневно +' + grant + ', максимум ' + cap),
+    document.createElement('br'),
+    document.createTextNode('Новому зрителю: ' + initialFree + ' ежедневных + ' + initialPaid + ' дополнительных')
+  );
+  document.getElementById('settingsDirtyBadge').classList.toggle('visible', settingsDirty);
+  document.getElementById('saveRate').textContent = settingsPending ? 'Сохранение…' : 'Сохранить изменения';
+}
+
 function renderSettings(forceValues = false) {
   const inputs = settingsInputIds.map(id => document.getElementById(id));
   if (forceValues || (!settingsDirty && !settingsPending)) {
@@ -947,6 +1297,835 @@ function renderSettings(forceValues = false) {
   }
   inputs.forEach(input => { input.disabled = settingsPending || !state.loaded; });
   document.getElementById('saveRate').disabled = settingsPending || !state.loaded;
+  updateSettingsPreview();
+}
+
+const avatarRatio = 206 / 117;
+const avatarMaxBytes = 16 * 1024 * 1024;
+
+function currentAvatarInfo() {
+  return streamerAvatar || {
+    version: '', url: '/assets/rakiyana_avatar_icon.png', originalUrl: '/assets/rakiyana_avatar_icon.png',
+    originalWidth: 220, originalHeight: 124, cropX: 0, cropY: 0, cropWidth: 220, cropHeight: 124
+  };
+}
+
+function renderAvatarCard() {
+  const info = currentAvatarInfo();
+  const preview = document.getElementById('streamerAvatarPreview');
+  if (preview.getAttribute('src') !== info.url) preview.src = info.url;
+  document.getElementById('avatarEditButton').disabled = avatarPending;
+  document.getElementById('avatarReplaceButton').disabled = avatarPending;
+  document.getElementById('avatarApply').disabled = avatarPending;
+  document.getElementById('avatarCancel').disabled = avatarPending;
+  document.getElementById('avatarEditorClose').disabled = avatarPending;
+  document.getElementById('avatarZoom').disabled = avatarPending;
+}
+
+const tipSoundMaxBytes = 16 * 1024 * 1024;
+
+function currentTipSound() {
+  return tipSound || { version: null, name: 'Ui_coins.mp3', url: '/assets/Ui_coins.mp3', format: 'mp3', size: 0, volume: 50 };
+}
+
+function formatSoundSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value <= 0) return '';
+  if (value < 1024) return value + ' Б';
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1).replace('.', ',') + ' КБ';
+  return (value / (1024 * 1024)).toFixed(2).replace('.', ',') + ' МБ';
+}
+
+function updateSoundPlayLabel() {
+  const audio = document.getElementById('soundPreview');
+  document.getElementById('soundPlayLabel').textContent = audio.paused ? 'Прослушать' : 'Остановить';
+}
+
+function renderTipSoundCard() {
+  const info = currentTipSound();
+  const slider = document.getElementById('soundVolume');
+  const audio = document.getElementById('soundPreview');
+  document.getElementById('soundName').textContent = info.name;
+  document.getElementById('soundDetails').textContent = info.format.toUpperCase() + (formatSoundSize(info.size) ? ' · ' + formatSoundSize(info.size) : '');
+  if (!soundVolumeDirty && !soundPending) slider.value = String(info.volume);
+  document.getElementById('soundVolumeValue').textContent = slider.value + '%';
+  slider.disabled = soundPending;
+  document.getElementById('soundReplaceButton').disabled = soundPending;
+  document.getElementById('soundResetButton').disabled = soundPending;
+  document.getElementById('soundPlayButton').disabled = soundPending || !info.url;
+  document.getElementById('soundDropZone').setAttribute('aria-disabled', soundPending ? 'true' : 'false');
+  if (audio.getAttribute('src') !== info.url) {
+    audio.pause();
+    audio.src = info.url;
+  }
+  audio.volume = Number(slider.value) / 100;
+  updateSoundPlayLabel();
+}
+
+function stopSoundPreview() {
+  const audio = document.getElementById('soundPreview');
+  audio.pause();
+  audio.currentTime = 0;
+  updateSoundPlayLabel();
+}
+
+async function playTipSound() {
+  const audio = document.getElementById('soundPreview');
+  if (!audio.paused) {
+    stopSoundPreview();
+    return;
+  }
+  renderTipSoundCard();
+  try {
+    await audio.play();
+  } catch (error) {
+    toast('Не удалось проиграть звук: ' + error.message, true);
+  }
+  updateSoundPlayLabel();
+}
+
+async function sendTipSoundVolume(volume, requestId) {
+  const parameters = new URLSearchParams({ requestId, volume: String(volume) });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await post('/admin/api/tip-sound/volume', parameters);
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
+async function saveTipSoundVolume() {
+  if (soundPending) return;
+  const volume = Number(document.getElementById('soundVolume').value);
+  soundPending = true;
+  soundVolumeDirty = true;
+  document.getElementById('soundStatus').textContent = 'Сохранение громкости…';
+  renderTipSoundCard();
+  try {
+    const data = await sendTipSoundVolume(volume, crypto.randomUUID());
+    if (!data || data.ok !== true) throw new Error('Некорректный ответ сервера');
+    settingsSaveSequenceBarrier = currentStartedSequence;
+    const savedSound = currentTipSound();
+    savedSound.volume = data.volume;
+    tipSound = savedSound;
+    soundVolumeDirty = false;
+    document.getElementById('soundStatus').textContent = 'Громкость сохранена';
+    toast('Громкость сохранена');
+  } catch (error) {
+    soundVolumeDirty = false;
+    document.getElementById('soundStatus').textContent = 'Не удалось сохранить громкость';
+    toast('Не удалось сохранить громкость: ' + error.message, true);
+  } finally {
+    soundPending = false;
+    renderTipSoundCard();
+  }
+}
+
+function soundFileFormat(file) {
+  const match = file.name.toLowerCase().match(/\.(mp3|wav|ogg)$/);
+  if (!match) throw new Error('Выберите файл MP3, WAV или OGG');
+  if (file.size < 1 || file.size > tipSoundMaxBytes) throw new Error('Размер звука должен быть не больше16 MiB');
+  return match[1];
+}
+
+async function sendTipSoundFile(file, format, requestId) {
+  const parameters = new URLSearchParams({ requestId, format, name: file.name });
+  const contentTypes = { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('/admin/api/tip-sound?' + parameters.toString(), {
+        method: 'POST',
+        headers: { 'X-TipBot-Local': '1', 'Content-Type': contentTypes[format] },
+        body: file
+      });
+      return await readResponse(response);
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
+async function uploadTipSound(file) {
+  if (soundPending || !file) return;
+  let format;
+  try {
+    format = soundFileFormat(file);
+  } catch (error) {
+    toast(error.message, true);
+    document.getElementById('soundFile').value = '';
+    return;
+  }
+  soundPending = true;
+  document.getElementById('soundStatus').textContent = 'Загрузка ' + file.name + '…';
+  renderTipSoundCard();
+  try {
+    const data = await sendTipSoundFile(file, format, crypto.randomUUID());
+    if (!data || data.ok !== true || !data.sound) throw new Error('Некорректный ответ сервера');
+    settingsSaveSequenceBarrier = currentStartedSequence;
+    tipSound = data.sound;
+    soundVolumeDirty = false;
+    stopSoundPreview();
+    document.getElementById('soundStatus').textContent = 'Звук сохранён';
+    toast(data.duplicate ? 'Звук уже был сохранён' : 'Звук заменён');
+  } catch (error) {
+    document.getElementById('soundStatus').textContent = 'Не удалось заменить звук; прежний файл сохранён';
+    toast('Не удалось заменить звук: ' + error.message, true);
+  } finally {
+    soundPending = false;
+    document.getElementById('soundFile').value = '';
+    renderTipSoundCard();
+  }
+}
+
+async function resetTipSound() {
+  if (soundPending) return;
+  soundPending = true;
+  document.getElementById('soundStatus').textContent = 'Возвращаем стандартный звук…';
+  renderTipSoundCard();
+  try {
+    const data = await post('/admin/api/tip-sound/reset', new URLSearchParams({ requestId: crypto.randomUUID() }));
+    if (!data || data.ok !== true || !data.sound) throw new Error('Некорректный ответ сервера');
+    settingsSaveSequenceBarrier = currentStartedSequence;
+    tipSound = data.sound;
+    soundVolumeDirty = false;
+    stopSoundPreview();
+    document.getElementById('soundStatus').textContent = 'Стандартный звук восстановлен';
+    toast('Стандартный звук восстановлен');
+  } catch (error) {
+    document.getElementById('soundStatus').textContent = 'Не удалось вернуть стандартный звук';
+    toast('Не удалось вернуть стандартный звук: ' + error.message, true);
+  } finally {
+    soundPending = false;
+    renderTipSoundCard();
+  }
+}
+
+function centeredAvatarCrop(width, height) {
+  let cropWidth = width;
+  let cropHeight = cropWidth / avatarRatio;
+  if (cropHeight > height) {
+    cropHeight = height;
+    cropWidth = cropHeight * avatarRatio;
+  }
+  return { x: (width - cropWidth) / 2, y: (height - cropHeight) / 2, width: cropWidth, height: cropHeight };
+}
+
+function clampAvatarCrop(crop) {
+  const image = avatarEditor.image;
+  let width = Math.max(1, Math.min(image.naturalWidth, crop.width));
+  let height = width / avatarRatio;
+  if (height > image.naturalHeight) {
+    height = image.naturalHeight;
+    width = height * avatarRatio;
+  }
+  return {
+    x: Math.max(0, Math.min(image.naturalWidth - width, crop.x)),
+    y: Math.max(0, Math.min(image.naturalHeight - height, crop.y)),
+    width,
+    height
+  };
+}
+
+function updateAvatarEditor() {
+  if (!avatarEditor) return;
+  const editor = avatarEditor;
+  editor.crop = clampAvatarCrop(editor.crop);
+  const crop = editor.crop;
+  const selection = document.getElementById('avatarSelection');
+  selection.style.left = (crop.x / editor.image.naturalWidth * 100) + '%';
+  selection.style.top = (crop.y / editor.image.naturalHeight * 100) + '%';
+  selection.style.width = (crop.width / editor.image.naturalWidth * 100) + '%';
+  selection.style.height = (crop.height / editor.image.naturalHeight * 100) + '%';
+  const canvas = document.getElementById('avatarCropCanvas');
+  const context = canvas.getContext('2d');
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(editor.image, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
+  document.getElementById('avatarPosition').textContent = Math.round(crop.x) + ', ' + Math.round(crop.y) + ' · ' +
+    Math.round(crop.width) + ' × ' + Math.round(crop.height) + ' → 412 × 234';
+}
+
+function loadAvatarImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Не удалось прочитать изображение'));
+    image.src = url;
+  });
+}
+
+async function openAvatarEditor(file = null) {
+  if (avatarPending) return;
+  let objectUrl = null;
+  try {
+    if (file) {
+      if (!['image/png', 'image/jpeg'].includes(file.type)) throw new Error('Выберите PNG или JPEG изображение');
+      if (file.size < 1 || file.size > avatarMaxBytes) throw new Error('Размер изображения должен быть не больше16 MiB');
+      objectUrl = URL.createObjectURL(file);
+    }
+    const info = currentAvatarInfo();
+    const sourceUrl = objectUrl || info.originalUrl;
+    const image = await loadAvatarImage(sourceUrl);
+    if (image.naturalWidth < 1 || image.naturalHeight < 1 || image.naturalWidth > 6000 || image.naturalHeight > 6000
+      || image.naturalWidth * image.naturalHeight > 20000000) throw new Error('Размеры изображения превышают 6000px или20 MP');
+    const crop = file ? centeredAvatarCrop(image.naturalWidth, image.naturalHeight) : {
+      x: Number(info.cropX), y: Number(info.cropY), width: Number(info.cropWidth), height: Number(info.cropHeight)
+    };
+    avatarEditor = {
+      file, image, objectUrl, crop, drag: null, slider: 100
+    };
+    document.getElementById('avatarSource').src = image.src;
+    document.getElementById('avatarZoom').value = '100';
+    document.getElementById('avatarStatus').textContent = file ? 'Выберите область и примените обрезку. Замена ещё не сохранена.' : 'Перетащите область или измените её размер за угол.';
+    document.getElementById('avatarEditor').hidden = false;
+    avatarEditor.crop = clampAvatarCrop(crop);
+    updateAvatarEditor();
+  } catch (error) {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    toast(error.message, true);
+  } finally {
+    document.getElementById('avatarFile').value = '';
+  }
+}
+
+function closeAvatarEditor() {
+  if (!avatarEditor || avatarPending) return;
+  if (avatarEditor.objectUrl) URL.revokeObjectURL(avatarEditor.objectUrl);
+  avatarEditor = null;
+  document.getElementById('avatarSource').removeAttribute('src');
+  document.getElementById('avatarEditor').hidden = true;
+  document.getElementById('avatarStatus').textContent = '';
+}
+
+function nudgeAvatarCrop(dx, dy) {
+  if (!avatarEditor || avatarPending) return;
+  avatarEditor.crop.x += dx;
+  avatarEditor.crop.y += dy;
+  updateAvatarEditor();
+}
+
+function scaleAvatarCrop(factor) {
+  if (!avatarEditor || avatarPending) return;
+  const crop = avatarEditor.crop;
+  const centerX = crop.x + crop.width / 2;
+  const centerY = crop.y + crop.height / 2;
+  const width = crop.width * factor;
+  const height = width / avatarRatio;
+  avatarEditor.crop = clampAvatarCrop({ x: centerX - width / 2, y: centerY - height / 2, width, height });
+  updateAvatarEditor();
+}
+
+function avatarPointerPosition(event) {
+  const rect = document.getElementById('avatarSource').getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * avatarEditor.image.naturalWidth / rect.width,
+    y: (event.clientY - rect.top) * avatarEditor.image.naturalHeight / rect.height,
+    scaleX: avatarEditor.image.naturalWidth / rect.width,
+    scaleY: avatarEditor.image.naturalHeight / rect.height
+  };
+}
+
+function startAvatarDrag(event, handle = null) {
+  if (!avatarEditor || avatarPending || event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const point = avatarPointerPosition(event);
+  avatarEditor.drag = { handle, point, crop: { ...avatarEditor.crop } };
+  event.currentTarget.setPointerCapture(event.pointerId);
+}
+
+function moveAvatarDrag(event) {
+  if (!avatarEditor || !avatarEditor.drag || avatarPending) return;
+  const drag = avatarEditor.drag;
+  const point = avatarPointerPosition(event);
+  const dx = point.x - drag.point.x;
+  const dy = point.y - drag.point.y;
+  if (!drag.handle) {
+    avatarEditor.crop.x = drag.crop.x + dx;
+    avatarEditor.crop.y = drag.crop.y + dy;
+  } else {
+    const horizontal = drag.handle.includes('e') ? 1 : -1;
+    const vertical = drag.handle.includes('s') ? 1 : -1;
+    const delta = Math.abs(dx) >= Math.abs(dy) ? horizontal * dx : vertical * dy * avatarRatio;
+    const width = Math.max(1, drag.crop.width + delta);
+    const height = width / avatarRatio;
+    const right = drag.crop.x + drag.crop.width;
+    const bottom = drag.crop.y + drag.crop.height;
+    avatarEditor.crop = {
+      x: horizontal < 0 ? right - width : drag.crop.x,
+      y: vertical < 0 ? bottom - height : drag.crop.y,
+      width,
+      height
+    };
+  }
+  updateAvatarEditor();
+}
+
+function stopAvatarDrag() {
+  if (avatarEditor) avatarEditor.drag = null;
+}
+
+async function sendAvatarCrop(requestId, crop, file) {
+  const parameters = new URLSearchParams({
+    requestId,
+    x: String(Math.max(0, Math.round(crop.x))),
+    y: String(Math.max(0, Math.round(crop.y))),
+    width: String(Math.max(1, Math.round(crop.width))),
+    height: String(Math.max(1, Math.round(crop.height)))
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('/admin/api/streamer-avatar?' + parameters.toString(), {
+        method: 'POST',
+        headers: {
+          'X-TipBot-Local': '1',
+          ...(file ? { 'Content-Type': file.type } : { 'Content-Type': 'application/x-www-form-urlencoded' })
+        },
+        body: file || ''
+      });
+      return await readResponse(response);
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
+async function applyAvatarCrop() {
+  if (!avatarEditor || avatarPending) return;
+  const crop = { ...avatarEditor.crop };
+  const file = avatarEditor.file;
+  const requestId = crypto.randomUUID();
+  avatarPending = true;
+  renderAvatarCard();
+  document.getElementById('avatarStatus').textContent = 'Сохранение полного изображения и обрезки…';
+  try {
+    const data = await sendAvatarCrop(requestId, crop, file);
+    if (!data || data.ok !== true || !data.avatar) throw new Error('Некорректный ответ сервера');
+    settingsSaveSequenceBarrier = currentStartedSequence;
+    streamerAvatar = data.avatar;
+    avatarPending = false;
+    closeAvatarEditor();
+    renderAvatarCard();
+    toast(data.duplicate ? 'Аватарка уже была сохранена' : 'Аватарка и обрезка сохранены');
+  } catch (error) {
+    avatarPending = false;
+    document.getElementById('avatarStatus').textContent = error.message;
+    renderAvatarCard();
+    toast('Не удалось сохранить аватарку: ' + error.message, true);
+  }
+}
+
+document.getElementById('avatarEditButton').addEventListener('click', () => openAvatarEditor());
+document.getElementById('avatarReplaceButton').addEventListener('click', () => {
+  if (!avatarPending) document.getElementById('avatarFile').click();
+});
+document.getElementById('avatarFile').addEventListener('change', event => openAvatarEditor(event.target.files[0] || null));
+const avatarDropZone = document.getElementById('avatarDropZone');
+avatarDropZone.addEventListener('click', () => {
+  if (!avatarPending) document.getElementById('avatarFile').click();
+});
+avatarDropZone.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  avatarDropZone.click();
+});
+avatarDropZone.addEventListener('dragover', event => {
+  event.preventDefault();
+  if (!avatarPending) avatarDropZone.classList.add('drag-active');
+});
+avatarDropZone.addEventListener('dragleave', () => avatarDropZone.classList.remove('drag-active'));
+avatarDropZone.addEventListener('drop', event => {
+  event.preventDefault();
+  avatarDropZone.classList.remove('drag-active');
+  if (!avatarPending && event.dataTransfer.files.length) openAvatarEditor(event.dataTransfer.files[0]);
+});
+document.getElementById('avatarCancel').addEventListener('click', closeAvatarEditor);
+document.getElementById('avatarEditorClose').addEventListener('click', closeAvatarEditor);
+document.getElementById('avatarApply').addEventListener('click', applyAvatarCrop);
+document.getElementById('avatarCenter').addEventListener('click', () => {
+  if (!avatarEditor || avatarPending) return;
+  avatarEditor.crop.x = (avatarEditor.image.naturalWidth - avatarEditor.crop.width) / 2;
+  avatarEditor.crop.y = (avatarEditor.image.naturalHeight - avatarEditor.crop.height) / 2;
+  updateAvatarEditor();
+});
+document.getElementById('avatarZoom').addEventListener('input', event => {
+  if (!avatarEditor) return;
+  const next = Number(event.target.value);
+  scaleAvatarCrop(avatarEditor.slider / next);
+  avatarEditor.slider = next;
+});
+document.getElementById('avatarZoomIn').addEventListener('click', () => scaleAvatarCrop(0.9));
+document.getElementById('avatarZoomOut').addEventListener('click', () => scaleAvatarCrop(1.1));
+document.querySelectorAll('[data-nudge]').forEach(button => button.addEventListener('click', () => {
+  const directions = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+  const delta = directions[button.dataset.nudge];
+  nudgeAvatarCrop(delta[0], delta[1]);
+}));
+const avatarSelection = document.getElementById('avatarSelection');
+avatarSelection.addEventListener('pointerdown', event => startAvatarDrag(event));
+avatarSelection.querySelectorAll('.avatar-handle').forEach(handle => {
+  handle.addEventListener('pointerdown', event => startAvatarDrag(event, handle.dataset.handle));
+});
+avatarSelection.addEventListener('pointermove', moveAvatarDrag);
+avatarSelection.addEventListener('pointerup', stopAvatarDrag);
+avatarSelection.addEventListener('pointercancel', stopAvatarDrag);
+avatarSelection.addEventListener('keydown', event => {
+  if (!avatarEditor || avatarPending) return;
+  const amount = event.shiftKey ? 10 : 1;
+  const keys = { ArrowLeft: [-amount, 0], ArrowRight: [amount, 0], ArrowUp: [0, -amount], ArrowDown: [0, amount] };
+  if (keys[event.key]) {
+    event.preventDefault();
+    nudgeAvatarCrop(keys[event.key][0], keys[event.key][1]);
+  } else if (event.key === '+' || event.key === '=') {
+    event.preventDefault();
+    scaleAvatarCrop(0.9);
+  } else if (event.key === '-') {
+    event.preventDefault();
+    scaleAvatarCrop(1.1);
+  } else if (event.key === '0') {
+    event.preventDefault();
+    avatarEditor.crop.x = (avatarEditor.image.naturalWidth - avatarEditor.crop.width) / 2;
+    avatarEditor.crop.y = (avatarEditor.image.naturalHeight - avatarEditor.crop.height) / 2;
+    updateAvatarEditor();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAvatarEditor();
+  }
+});
+document.getElementById('avatarStage').addEventListener('click', event => {
+  if (!avatarEditor || avatarPending || event.target.id !== 'avatarSource') return;
+  const point = avatarPointerPosition(event);
+  avatarEditor.crop.x = point.x - avatarEditor.crop.width / 2;
+  avatarEditor.crop.y = point.y - avatarEditor.crop.height / 2;
+  updateAvatarEditor();
+});
+
+const commandOperationInfo = {
+  tip: 'Тип',
+  balance: 'Баланс',
+  'admin-grant': 'Выдача типов',
+  block: 'Блокировка',
+  unblock: 'Разблокировка'
+};
+const commandResponseLabels = {
+  'tip.success': 'Успех',
+  'tip.no_balance': 'Нет баланса',
+  'tip.paused': 'Пауза',
+  'tip.blocked': 'Пользователь заблокирован',
+  'tip.error': 'Ошибка',
+  'tip.missing_identity': 'Нет данных Twitch',
+  'balance.success': 'Успех',
+  'balance.error': 'Ошибка',
+  'balance.missing_identity': 'Нет данных Twitch',
+  'balance.unknown': 'Пользователь не найден',
+  'balance.ambiguous': 'Неоднозначный пользователь',
+  'balance.permission_denied': 'Недостаточно прав',
+  'balance.usage': 'Неверные аргументы',
+  'admin-grant.success': 'Успех',
+  'admin-grant.unknown': 'Пользователь не найден',
+  'admin-grant.ambiguous': 'Неоднозначный пользователь',
+  'admin-grant.usage': 'Неверные аргументы',
+  'admin-grant.permission_denied': 'Недостаточно прав',
+  'admin-grant.missing_identity': 'Нет данных Twitch',
+  'admin-grant.error': 'Ошибка',
+  'block.success': 'Успех',
+  'block.unknown': 'Пользователь не найден',
+  'block.ambiguous': 'Неоднозначный пользователь',
+  'block.usage': 'Неверные аргументы',
+  'block.permission_denied': 'Недостаточно прав',
+  'block.missing_identity': 'Нет данных Twitch',
+  'block.error': 'Ошибка',
+  'unblock.success': 'Успех',
+  'unblock.unknown': 'Пользователь не найден',
+  'unblock.ambiguous': 'Неоднозначный пользователь',
+  'unblock.usage': 'Неверные аргументы',
+  'unblock.permission_denied': 'Недостаточно прав',
+  'unblock.missing_identity': 'Нет данных Twitch',
+  'unblock.error': 'Ошибка'
+};
+const commandResponseDescriptions = {
+  'tip.success': 'Зритель отправил команду типа, и один тип успешно использован. По умолчанию бот не пишет ответ в чат: уведомление просто появляется на стриме.',
+  'tip.no_balance': 'Зритель хочет использовать тип, но у него закончились и ежедневные, и дополнительные. В ответе можно подсказать текущий баланс.',
+  'tip.paused': 'Ты временно остановил приём типов кнопкой паузы. Новый тип не создаётся, а баланс зрителя не списывается.',
+  'tip.blocked': 'Этот зритель заблокирован командой модератора. Он не может создавать новые типы, но его баланс сохраняется.',
+  'tip.error': 'Бот не смог обработать команду из-за ошибки. Зритель увидит это сообщение вместо успешного результата; подробности стоит смотреть в логах.',
+  'tip.missing_identity': 'Twitch прислал команду без данных, по которым можно надёжно определить зрителя. Бот не тратит типы и не выполняет действие.',
+  'balance.success': 'Зритель запросил свой баланс, либо стример или модератор — баланс другого пользователя. Здесь можно изменить формат ответа с числами.',
+  'balance.error': 'Бот не смог прочитать баланс. Ничего в балансе не меняется; зрителю можно предложить попробовать позже.',
+  'balance.missing_identity': 'Twitch не передал данные о пользователе, чей баланс нужно показать. По умолчанию бот отвечает молча.',
+  'balance.unknown': 'Стример или модератор указал ник, которого ещё нет в базе. Чтобы появиться там, человек должен сначала написать любое сообщение в чат.',
+  'balance.ambiguous': 'По введённому нику нашлось несколько подходящих записей. Бот не показывает баланс наугад и не создаёт нового пользователя.',
+  'balance.permission_denied': 'Обычный зритель пытался посмотреть чужой баланс. Такой запрос доступен только тебе и модераторам; свой баланс доступен всем.',
+  'balance.usage': 'Команда баланса написана с неправильными аргументами. Бот подсказывает, как вызвать её без аргументов или с одним ником пользователя.',
+  'admin-grant.success': 'Ты или модератор выдал зрителю дополнительные типы. Ежедневный баланс не меняется, а ответ показывает новые значения.',
+  'admin-grant.unknown': 'Ты пытаешься выдать типы человеку, которого ещё нет в базе. Он должен сначала написать в чат; автоматически запись не создаётся.',
+  'admin-grant.ambiguous': 'По нику найдено несколько записей, поэтому бот не понимает, кому выдать типы. Начисление не выполняется.',
+  'admin-grant.usage': 'Команда выдачи написана неправильно. Нужны один точный ник и целое количество типов от 1 до 1 000 000.',
+  'admin-grant.permission_denied': 'Команда выдачи доступна только тебе и модераторам. Обычный зритель не может начислять типы себе или другим.',
+  'admin-grant.missing_identity': 'Twitch не передал данные, нужные для проверки автора команды. Бот не выполняет начисление.',
+  'admin-grant.error': 'Во время начисления произошла ошибка. Операция отменяется целиком, поэтому частично изменённый баланс не остаётся.',
+  'block.success': 'Ты или модератор запретил зрителю создавать новые типы. Его баланс и уже созданные уведомления сохраняются.',
+  'block.unknown': 'Ты пытаешься заблокировать человека, которого ещё нет в базе. Он должен сначала написать в чат; новая запись не создаётся.',
+  'block.ambiguous': 'По нику найдено несколько записей, поэтому бот не понимает, кого заблокировать. Состояние пользователей не меняется.',
+  'block.usage': 'Команда блокировки написана неправильно. Укажи одного пользователя, которому нужно запретить новые типы.',
+  'block.permission_denied': 'Блокировать типы можешь только ты или модератор. Обычный зритель не может ограничивать других пользователей.',
+  'block.missing_identity': 'Twitch не передал данные, нужные для проверки автора команды. Состояние блокировки не меняется.',
+  'block.error': 'Не удалось изменить блокировку. Бот сообщает об ошибке, а прежнее состояние пользователя сохраняется.',
+  'unblock.success': 'Ты или модератор снова разрешил зрителю создавать типы. Его баланс остаётся прежним.',
+  'unblock.unknown': 'Ты пытаешься разблокировать человека, которого ещё нет в базе. Он должен сначала написать в чат; новая запись не создаётся.',
+  'unblock.ambiguous': 'По нику найдено несколько записей, поэтому бот не понимает, кого разблокировать. Состояние пользователей не меняется.',
+  'unblock.usage': 'Команда разблокировки написана неправильно. Укажи одного пользователя, которому нужно снова разрешить типы.',
+  'unblock.permission_denied': 'Снимать блокировку типов можешь только ты или модератор. Обычный зритель не может менять чужие ограничения.',
+  'unblock.missing_identity': 'Twitch не передал данные, нужные для проверки автора команды. Состояние блокировки не меняется.',
+  'unblock.error': 'Не удалось снять блокировку. Бот сообщает об ошибке, а прежнее состояние пользователя сохраняется.'
+};
+
+function commandRoleIcon(moderator) {
+  if (moderator) {
+    const badge = element('img', 'moderator-badge');
+    badge.src = '/assets/twitch-moderator-badge.png';
+    badge.alt = '';
+    badge.setAttribute('aria-hidden', 'true');
+    return badge;
+  }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0');
+  svg.append(path);
+  return svg;
+}
+
+function commandFormatText(text, moderator = false) {
+  const row = element('div', 'command-format' + (moderator ? ' moderator' : ''));
+  row.append(commandRoleIcon(moderator), document.createTextNode(text));
+  return row;
+}
+
+function operationFormat(alias) {
+  const operation = alias.operation;
+  if (operation === 'balance') {
+    const container = element('div');
+    container.append(commandFormatText('Формат: !скокатипов — посмотреть свой баланс'));
+    container.append(commandFormatText('Формат: !скокатипов @ник_пользователя — посмотреть чужой баланс (для модератора)', true));
+    return container;
+  }
+  if (operation === 'tip') return commandFormatText('Формат: !tip / !тип / !t — потратить один тип');
+  if (operation === 'admin-grant') return commandFormatText('Формат: !датьтипы <ник> <количество> — начислить дополнительные типы (для модератора)', true);
+  if (operation === 'block') return commandFormatText('Формат: !остудить <ник> — запретить новые типы (для модератора)', true);
+  if (operation === 'unblock') return commandFormatText('Формат: !помиловать <ник> — разрешить новые типы (для модератора)', true);
+  return element('div');
+}
+
+function markCommandProfileDirty() {
+  commandProfileDirty = true;
+}
+
+function renderCommandProfileEditor(force = false) {
+  document.getElementById('commandSaveStatus').textContent = commandProfilePending ? 'Сохранение…' : '';
+  if (force) closeResponseHelpPopover();
+  if (!commandProfile || ((commandProfileDirty || commandProfileDrafts.size > 0 || responseHelpKey !== null) && !force)) return;
+  const aliasesContainer = document.getElementById('commandAliases');
+  const responsesContainer = document.getElementById('commandResponses');
+  aliasesContainer.textContent = '';
+  responsesContainer.textContent = '';
+  aliasesContainer.append(element('div', 'command-group-caption', 'Команды и aliases'));
+  commandProfile.aliases.forEach(alias => {
+    const operation = element('div', 'command-operation');
+    operation.append(element('div', 'command-operation-title', commandOperationInfo[alias.operation] || alias.operation));
+    const list = element('div', 'command-alias-list');
+    alias.commands.forEach((command, index) => {
+      const chip = element('span', 'command-alias', command);
+      const remove = element('button', '', '×');
+      remove.type = 'button';
+      remove.title = 'Удалить ' + command;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', () => {
+        alias.commands.splice(index, 1);
+        markCommandProfileDirty();
+        saveCommandProfileAction();
+      });
+      chip.append(remove);
+      list.append(chip);
+    });
+    operation.append(list);
+    const addRow = element('div', 'command-alias-add');
+    const input = element('input');
+    input.type = 'text';
+    input.maxLength = 64;
+    input.placeholder = '!новаякоманда';
+    input.setAttribute('aria-label', 'Новый alias для ' + alias.operation);
+    const add = element('button', 'command-add-button');
+    add.type = 'button';
+    add.title = 'Добавить alias';
+    add.setAttribute('aria-label', 'Добавить alias');
+    const plusIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    plusIcon.setAttribute('viewBox', '0 0 24 24');
+    const plusPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    plusPath.setAttribute('d', 'M12 5v14M5 12h14');
+    plusIcon.append(plusPath);
+    add.append(plusIcon);
+    add.addEventListener('click', () => {
+      const value = input.value.trim();
+      if (!value || /\s/.test(value)) {
+        toast('Alias должен быть без пробелов.', true);
+        return;
+      }
+      alias.commands.push(value);
+      markCommandProfileDirty();
+      saveCommandProfileAction();
+    });
+    addRow.append(input, add);
+    operation.append(addRow);
+    operation.append(operationFormat(alias));
+    aliasesContainer.append(operation);
+  });
+  commandProfile.aliases.forEach(alias => {
+    responsesContainer.append(element('div', 'command-group-caption', commandOperationInfo[alias.operation] || alias.operation));
+    const table = element('div', 'command-response-table');
+    table.append(element('div', 'command-response-head', 'СИТУАЦИЯ'), element('div', 'command-response-head', 'ОТВЕТ БОТА'));
+    commandProfile.responses.filter(response => response.key.startsWith(alias.operation + '.')).forEach(response => {
+      const label = element('div', 'command-response-cell');
+      const situation = element('div', 'command-situation');
+      const situationName = commandResponseLabels[response.key] || response.key;
+      const help = element('button', 'response-help', '>');
+      help.type = 'button';
+      help.title = 'Что означает ситуация «' + situationName + '»';
+      help.setAttribute('aria-label', help.title);
+      help.setAttribute('aria-expanded', 'false');
+      help.setAttribute('aria-controls', 'responseHelpPopover');
+      help.dataset.responseHelp = response.key;
+      help.addEventListener('click', () => toggleResponseHelp(response, help));
+      situation.append(element('span', 'command-situation-name', situationName), help);
+      label.append(situation);
+      const cell = element('div', 'command-response-cell');
+      const input = element('input');
+      input.type = 'text';
+      input.maxLength = 500;
+      input.value = response.text;
+      input.setAttribute('aria-label', 'Ответ бота: ' + (commandResponseLabels[response.key] || response.key));
+      const controls = element('div', 'response-controls');
+      const actions = element('div', 'response-edit-actions');
+      const confirm = element('button', '', '✓');
+      confirm.type = 'button';
+      confirm.title = 'Сохранить изменение';
+      confirm.setAttribute('aria-label', confirm.title);
+      confirm.dataset.confirm = 'true';
+      const cancel = element('button', '', '×');
+      cancel.type = 'button';
+      cancel.title = 'Отменить изменение';
+      cancel.setAttribute('aria-label', cancel.title);
+      cancel.dataset.cancel = 'true';
+      const reset = element('button', 'response-reset');
+      reset.type = 'button';
+      reset.title = 'Вернуть стандартный ответ';
+      reset.setAttribute('aria-label', reset.title + ': ' + (commandResponseLabels[response.key] || response.key));
+      reset.dataset.reset = response.key;
+      reset.append(svgIcon('M3 12a9 9 0 1 0 3-6.7M3 4v5h5'), element('span', '', 'По умолчанию'));
+      input.addEventListener('focus', () => {
+        if (!commandProfileDrafts.has(response.key)) {
+          commandProfileDrafts.set(response.key, { original: response.text, text: input.value });
+        }
+        input.classList.add('editing');
+        actions.classList.add('visible');
+      });
+      input.addEventListener('input', () => {
+        commandProfileDrafts.set(response.key, { original: response.text, text: input.value });
+      });
+      confirm.addEventListener('click', () => saveDraftResponse(response));
+      cancel.addEventListener('click', () => cancelDraftResponse(response, input));
+      reset.addEventListener('click', () => resetDraftResponse(response));
+      input.id = 'response-' + response.key;
+      actions.append(confirm, cancel);
+      controls.append(actions, reset);
+      cell.append(input, controls);
+      table.append(label, cell);
+    });
+    responsesContainer.append(table);
+  });
+}
+
+async function sendCommandProfile(profile, requestId) {
+  const payload = JSON.stringify(profile);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('/admin/api/commands?requestId=' + encodeURIComponent(requestId), {
+        method: 'POST',
+        headers: { 'X-TipBot-Local': '1', 'Content-Type': 'application/json' },
+        body: payload
+      });
+      return await readResponse(response);
+    } catch (error) {
+      const retryable = !error.status || error.status >= 500;
+      if (attempt || !retryable) throw error;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+  }
+  throw new Error('Запрос не выполнен');
+}
+
+async function saveDraftResponse(response) {
+  const draft = commandProfileDrafts.get(response.key);
+  if (!draft || commandProfilePending) return false;
+  const currentResponse = commandProfile.responses.find(item => item.key === response.key);
+  if (!currentResponse) return false;
+  currentResponse.text = draft.text;
+  return saveCommandProfileAction('Ответ сохранён');
+}
+
+async function resetDraftResponse(response) {
+  if (commandProfilePending || typeof response.defaultText !== 'string') return false;
+  const currentResponse = commandProfile.responses.find(item => item.key === response.key);
+  if (!currentResponse) return false;
+  if (currentResponse.text === response.defaultText && !commandProfileDrafts.has(response.key)) {
+    toast('Ответ уже стандартный');
+    return true;
+  }
+  commandProfileDrafts.set(response.key, { original: currentResponse.text, text: response.defaultText });
+  return saveDraftResponse(currentResponse);
+}
+
+function cancelDraftResponse(response, input) {
+  const draft = commandProfileDrafts.get(response.key);
+  if (!draft) return;
+  const currentResponse = commandProfile.responses.find(item => item.key === response.key);
+  if (currentResponse) currentResponse.text = draft.original;
+  commandProfileDrafts.delete(response.key);
+  commandProfileDirty = commandProfileDrafts.size > 0;
+  renderCommandProfileEditor(true);
+}
+
+async function saveCommandProfileAction(successMessage) {
+  if (!commandProfile || commandProfilePending) return false;
+  const requestId = crypto.randomUUID();
+  commandProfilePending = true;
+  try {
+    const result = await sendCommandProfile(commandProfile, requestId);
+    if (!result || result.ok !== true || !result.profile) throw new Error('Некорректный ответ сервера');
+    settingsSaveSequenceBarrier = currentStartedSequence;
+    commandProfile = result.profile;
+    commandProfileDrafts.clear();
+    commandProfileDirty = false;
+    toast(successMessage || (result.isDuplicate ? 'Профиль уже был сохранён' : 'Профиль команд сохранён'));
+    return true;
+  } catch (error) {
+    commandProfileDirty = true;
+    toast('Не удалось сохранить профиль: ' + error.message, true);
+    return false;
+  } finally {
+    commandProfilePending = false;
+    renderCommandProfileEditor(true);
+  }
 }
 
 function renderAll() {
@@ -957,6 +2136,9 @@ function renderAll() {
   renderDonations();
   renderStats();
   renderSettings();
+  renderAvatarCard();
+  renderTipSoundCard();
+  renderCommandProfileEditor();
   renderNoteModal();
 }
 </script>
@@ -1191,6 +2373,9 @@ async function loadSnapshot() {
     state.donationPaidTotal = String(data.donationPaidTotal);
     state.donationRevenueRub = String(data.donationRevenueRub);
     applyCanonicalSettings(data);
+    if (data.streamerAvatar) streamerAvatar = data.streamerAvatar;
+    if (data.tipSound && !soundPending && !soundVolumeDirty) tipSound = data.tipSound;
+    if (data.commandProfile && !commandProfileDirty) commandProfile = data.commandProfile;
     state.version = String(data.version || '');
     state.loaded = true;
     renderAll();
@@ -1597,7 +2782,7 @@ async function saveSettings(event) {
   const donationUnitRub = readSettingsInput('donationUnitRub', 1);
   const dailyCap = readSettingsInput('dailyCap', 1);
   if (paidTipsPerUnit === null || donationUnitRub === null || dailyCap === null) {
-    toast('X, Y и ежедневный максимум должны быть целыми числами от 1 до 2147483647.', true);
+    toast('Размер доната, награда и ежедневный максимум должны быть целыми числами от 1 до 2147483647.', true);
     return;
   }
   const dailyGrant = readSettingsInput('dailyGrant', 0);
@@ -1645,8 +2830,44 @@ async function saveSettings(event) {
   }
 }
 
+document.getElementById('soundPlayButton').addEventListener('click', playTipSound);
+document.getElementById('soundPreview').addEventListener('ended', updateSoundPlayLabel);
+document.getElementById('soundVolume').addEventListener('input', () => {
+  soundVolumeDirty = true;
+  renderTipSoundCard();
+});
+document.getElementById('soundVolume').addEventListener('change', saveTipSoundVolume);
+document.getElementById('soundReplaceButton').addEventListener('click', () => {
+  if (!soundPending) document.getElementById('soundFile').click();
+});
+document.getElementById('soundResetButton').addEventListener('click', resetTipSound);
+document.getElementById('soundFile').addEventListener('change', event => uploadTipSound(event.target.files[0]));
+const soundDropZone = document.getElementById('soundDropZone');
+soundDropZone.addEventListener('click', () => {
+  if (!soundPending) document.getElementById('soundFile').click();
+});
+soundDropZone.addEventListener('keydown', event => {
+  if ((event.key === 'Enter' || event.key === ' ') && !soundPending) {
+    event.preventDefault();
+    document.getElementById('soundFile').click();
+  }
+});
+soundDropZone.addEventListener('dragenter', event => {
+  event.preventDefault();
+  if (!soundPending) soundDropZone.classList.add('drag-active');
+});
+soundDropZone.addEventListener('dragover', event => event.preventDefault());
+soundDropZone.addEventListener('dragleave', () => soundDropZone.classList.remove('drag-active'));
+soundDropZone.addEventListener('drop', event => {
+  event.preventDefault();
+  soundDropZone.classList.remove('drag-active');
+  if (!soundPending && event.dataTransfer.files.length) uploadTipSound(event.dataTransfer.files[0]);
+});
 document.getElementById('rateForm').addEventListener('submit', saveSettings);
-settingsInputIds.forEach(id => document.getElementById(id).addEventListener('input', () => { settingsDirty = true; }));
+settingsInputIds.forEach(id => document.getElementById(id).addEventListener('input', () => {
+  settingsDirty = true;
+  updateSettingsPreview();
+}));
 search.addEventListener('input', renderUsers);
 document.getElementById('toggle').addEventListener('click', togglePause);
 document.getElementById('pageReloadButton').addEventListener('click', () => {
@@ -1668,18 +2889,31 @@ document.addEventListener('pointerdown', event => {
   if (event.target instanceof Element && event.target.closest('.nick-long')) return;
   closeNickPopover();
 });
+document.addEventListener('pointerdown', event => {
+  if (responseHelpKey === null || responseHelpPopover.contains(event.target)) return;
+  if (event.target instanceof Element && event.target.closest('.response-help')) return;
+  closeResponseHelpPopover();
+});
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   if (noteModal.classList.contains('open')) closeNoteModal();
   else if (modal.classList.contains('open')) closeModal();
+  else if (responseHelpKey !== null) closeResponseHelpPopover(true);
   else if (nickPopoverUserId !== null) closeNickPopover(true);
 });
 window.addEventListener('resize', positionNickPopover);
+window.addEventListener('resize', positionResponseHelpPopover);
 document.addEventListener('scroll', positionNickPopover, true);
+document.addEventListener('scroll', positionResponseHelpPopover, true);
+document.querySelectorAll('.command-collapse').forEach(section => section.addEventListener('toggle', () => {
+  if (responseHelpAnchor && !responseHelpAnchor.getClientRects().length) closeResponseHelpPopover();
+}));
 
 const tabs = Array.from(document.querySelectorAll('.tab'));
 function showPage(page) {
   closeNickPopover();
+  closeResponseHelpPopover();
+  stopSoundPreview();
   tabs.forEach(tab => tab.classList.toggle('active', tab.dataset.page === page));
   document.querySelectorAll('.page').forEach(section => section.classList.toggle('active', section.id === page));
   const hashValue = '#tab=' + page;

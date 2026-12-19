@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
@@ -52,6 +53,7 @@ public class CPHInline
 
     public bool ProcessChatMessage()
     {
+        CPH.SetArgument("tipBotResponse", "");
         try
         {
             string msgId, userId, login, displayName;
@@ -61,12 +63,228 @@ public class CPHInline
                 new string[] { "EventId", "TwitchUserId", "Login", "DisplayName", "ChatColor", "IsLive" },
                 new object[] { msgId, userId, login, displayName, ReadChatColor(), IsObsStreaming() });
             InvokeEngine(engine, "ProcessChatMessage", request);
+            string fullMessage;
+            if (!CPH.TryGetArg<string>("message", out fullMessage) || string.IsNullOrWhiteSpace(fullMessage)) return true;
+            object profile = InvokeEngine(engine, "GetChatCommandProfile");
+            DispatchConfiguredChatCommand(engine, profile, msgId, userId, login, displayName, fullMessage);
             return true;
         }
         catch (Exception ex)
         {
             return LogFailure("chat message processing", ex);
         }
+    }
+
+    private void DispatchConfiguredChatCommand(object engine, object profile, string msgId,
+        string userId, string login, string displayName, string fullMessage)
+    {
+        string[] tokens = fullMessage.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 0) return;
+        string command = tokens[0];
+        if (HasConfiguredAlias(profile, "tip", command))
+        {
+            if (tokens.Length != 1) return;
+            object request = NewDto("TipBot.TipRequest",
+                new string[] { "EventId", "TwitchUserId", "ChatColor" },
+                new object[] { msgId, userId, ReadChatColor() });
+            object result = InvokeEngine(engine, "ConsumeTip", request);
+            string outcome = Get(result, "Outcome").ToString();
+            var replacements = new Dictionary<string, string>
+            {
+                ["user"] = displayName,
+                ["free"] = ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture),
+                ["paid"] = ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture),
+                ["command"] = command
+            };
+            if (outcome == "Blocked") SendConfiguredChat(profile, "tip.blocked", replacements);
+            else if (outcome == "Paused") SendConfiguredChat(profile, "tip.paused", replacements);
+            else if (outcome == "NoBalance") SendConfiguredChat(profile, "tip.no_balance", replacements);
+            else if (outcome != "Success") SendConfiguredChat(profile, "tip.error", replacements);
+            else SendConfiguredChat(profile, "tip.success", replacements);
+            if (outcome == "Success" && !(bool)Get(result, "IsDuplicate") && Get(result, "OutboxId") != null)
+            {
+                try { DispatchPending(engine, 100); }
+                catch (Exception ex) { LogFailure("immediate outbox dispatch; retry remains persisted", ex); }
+            }
+            return;
+        }
+        if (HasConfiguredAlias(profile, "balance", command))
+        {
+            if (tokens.Length == 1)
+            {
+                object balance = InvokeEngine(engine, "GetBalances", userId);
+                if (!(bool)Get(balance, "Exists")) throw new InvalidOperationException("User is missing after generic chat ensure.");
+                SendConfiguredChat(profile, "balance.success", new Dictionary<string, string>
+                {
+                    ["user"] = displayName,
+                    ["free"] = ((long)Get(balance, "FreeBalance")).ToString(CultureInfo.InvariantCulture),
+                    ["paid"] = ((long)Get(balance, "PaidBalance")).ToString(CultureInfo.InvariantCulture),
+                    ["dailyCap"] = ((int)Get(balance, "DailyCap")).ToString(CultureInfo.InvariantCulture),
+                    ["command"] = command
+                });
+                return;
+            }
+            if (tokens.Length != 2)
+            {
+                SendConfiguredChat(profile, "balance.usage", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            if (!HasAdminPermission(userId))
+            {
+                SendConfiguredChat(profile, "balance.permission_denied", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            string targetName = tokens[1];
+            if (targetName[0] == '@') targetName = targetName.Substring(1);
+            if (string.IsNullOrWhiteSpace(targetName))
+            {
+                SendConfiguredChat(profile, "balance.usage", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            object targetBalance = InvokeEngine(engine, "GetBalancesByTarget", targetName);
+            string outcome = Get(targetBalance, "Outcome").ToString();
+            if (outcome == "UnknownUser")
+            {
+                SendConfiguredChat(profile, "balance.unknown", new Dictionary<string, string> { ["target"] = targetName });
+                return;
+            }
+            if (outcome == "AmbiguousUser")
+            {
+                SendConfiguredChat(profile, "balance.ambiguous", new Dictionary<string, string> { ["target"] = targetName });
+                return;
+            }
+            if (outcome != "Success") throw new InvalidOperationException("Unexpected balance target outcome.");
+            SendConfiguredChat(profile, "balance.success", new Dictionary<string, string>
+            {
+                ["user"] = (string)Get(targetBalance, "DisplayName"),
+                ["free"] = ((long)Get(targetBalance, "FreeBalance")).ToString(CultureInfo.InvariantCulture),
+                ["paid"] = ((long)Get(targetBalance, "PaidBalance")).ToString(CultureInfo.InvariantCulture),
+                ["dailyCap"] = ((int)Get(targetBalance, "DailyCap")).ToString(CultureInfo.InvariantCulture),
+                ["command"] = command
+            });
+            return;
+        }
+        if (HasConfiguredAlias(profile, "admin-grant", command))
+        {
+            if (!HasAdminPermission(userId))
+            {
+                SendConfiguredChat(profile, "admin-grant.permission_denied", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            if (tokens.Length != 3)
+            {
+                SendConfiguredChat(profile, "admin-grant.usage", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            string targetName = tokens[1];
+            if (targetName[0] == '@') targetName = targetName.Substring(1);
+            int amount;
+            if (string.IsNullOrWhiteSpace(targetName)
+                || !int.TryParse(tokens[2], NumberStyles.None, CultureInfo.InvariantCulture, out amount)
+                || amount <= 0 || amount > MaxAdminGrantAmount)
+            {
+                SendConfiguredChat(profile, "admin-grant.usage", new Dictionary<string, string> { ["command"] = command });
+                return;
+            }
+            object request = NewDto("TipBot.AdminGrantRequest",
+                new string[] { "EventId", "TargetName", "Amount" }, new object[] { msgId, targetName, amount });
+            object result = InvokeEngine(engine, "AdminGrant", request);
+            string outcome = Get(result, "Outcome").ToString();
+            if (outcome == "UnknownUser")
+            {
+                SendConfiguredChat(profile, "admin-grant.unknown", new Dictionary<string, string> { ["target"] = targetName });
+                return;
+            }
+            if (outcome == "AmbiguousUser")
+            {
+                SendConfiguredChat(profile, "admin-grant.ambiguous", new Dictionary<string, string> { ["target"] = targetName });
+                return;
+            }
+            if (outcome != "Success") throw new InvalidOperationException("Unexpected admin grant outcome.");
+            if ((bool)Get(result, "IsDuplicate")) return;
+            SendConfiguredChat(profile, "admin-grant.success", new Dictionary<string, string>
+            {
+                ["target"] = (string)Get(result, "TargetDisplayName"),
+                ["amount"] = ((int)Get(result, "Amount")).ToString(CultureInfo.InvariantCulture),
+                ["free"] = ((long)Get(result, "FreeBalance")).ToString(CultureInfo.InvariantCulture),
+                ["paid"] = ((long)Get(result, "PaidBalance")).ToString(CultureInfo.InvariantCulture),
+                ["dailyCap"] = ((int)Get(result, "DailyCap")).ToString(CultureInfo.InvariantCulture),
+                ["command"] = command
+            });
+            return;
+        }
+        bool block = HasConfiguredAlias(profile, "block", command);
+        bool unblock = !block && HasConfiguredAlias(profile, "unblock", command);
+        if (!block && !unblock) return;
+        string operation = block ? "block" : "unblock";
+        if (!HasAdminPermission(userId))
+        {
+            SendConfiguredChat(profile, operation + ".permission_denied", new Dictionary<string, string> { ["command"] = command });
+            return;
+        }
+        if (tokens.Length != 2)
+        {
+            SendConfiguredChat(profile, operation + ".usage", new Dictionary<string, string> { ["command"] = command });
+            return;
+        }
+        string target = tokens[1];
+        if (target[0] == '@') target = target.Substring(1);
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            SendConfiguredChat(profile, operation + ".usage", new Dictionary<string, string> { ["command"] = command });
+            return;
+        }
+        object blockRequest = NewDto("TipBot.UserTipBlockRequest",
+            new string[] { "RequestId", "TwitchUserId", "TargetName", "Blocked" },
+            new object[] { msgId, null, target, block });
+        object blockResult = InvokeEngine(engine, "SetUserTipBlocked", blockRequest);
+        string blockOutcome = Get(blockResult, "Outcome").ToString();
+        if (blockOutcome == "UnknownUser")
+        {
+            SendConfiguredChat(profile, operation + ".unknown", new Dictionary<string, string> { ["target"] = target });
+            return;
+        }
+        if (blockOutcome == "AmbiguousUser")
+        {
+            SendConfiguredChat(profile, operation + ".ambiguous", new Dictionary<string, string> { ["target"] = target });
+            return;
+        }
+        if (blockOutcome != "Success") throw new InvalidOperationException("Unexpected user tip-block outcome.");
+        if ((bool)Get(blockResult, "TipBlocked") != block)
+            throw new InvalidOperationException("User tip-block result does not match the requested state.");
+        if ((bool)Get(blockResult, "IsDuplicate")) return;
+        SendConfiguredChat(profile, operation + ".success", new Dictionary<string, string>
+        {
+            ["target"] = (string)Get(blockResult, "TargetDisplayName"), ["command"] = command
+        });
+    }
+
+    private static bool HasConfiguredAlias(object profile, string operation, string command)
+    {
+        foreach (object alias in (System.Collections.IEnumerable)Get(profile, "Aliases"))
+        {
+            if (!string.Equals((string)Get(alias, "Operation"), operation, StringComparison.Ordinal)) continue;
+            foreach (string candidate in (System.Collections.IEnumerable)Get(alias, "Commands"))
+                if (string.Equals(candidate, command, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private void SendConfiguredChat(object profile, string key, Dictionary<string, string> replacements)
+    {
+        foreach (object response in (System.Collections.IEnumerable)Get(profile, "Responses"))
+        {
+            if (!string.Equals((string)Get(response, "Key"), key, StringComparison.Ordinal)) continue;
+            string text = (string)Get(response, "Text");
+            if (replacements != null)
+            {
+                foreach (KeyValuePair<string, string> replacement in replacements)
+                    text = text.Replace("{" + replacement.Key + "}", replacement.Value);
+            }
+            if (!string.IsNullOrEmpty(text)) SendChat(text);
+            return;
+        }
+        throw new InvalidOperationException("Command response template is missing: " + key);
     }
 
     public bool TipCommand()

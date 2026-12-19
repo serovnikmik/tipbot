@@ -2,6 +2,281 @@
 
 Здесь фиксируются пользовательские изменения каждой версии. Новые версии добавляются сверху. Перед публикацией Release обновить статус версии и проверить, что `VERSION`, журнал и GitHub Release совпадают.
 
+## 2.0.34 — стабильный GitHub Release
+
+### Изменено
+
+- **«По умолчанию»** в карточке звука теперь возвращает сразу и `Ui_coins.mp3`, и громкость **50%**. Ползунок и `/queue.json` обновляются одновременно.
+
+### Проверки
+
+- Полный pipeline PASS: core **285/285**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Package: 47 entries, 2249336 bytes, SHA256 `82895688665c466bc290e5d52ea868990d0ea6874ff971cb1fbc9da57485b8b8`.
+- Live backup: `backups\manual\20261219-225348-pre-v2.0.34-sound-reset-50`. Live2.0.34: после установки63% reset вернул `Ui_coins.mp3` и50%, `/queue.json` подтверждает50.
+- 2026-12-20 владелец подтвердил ручное тестирование настроек звука (разделы28–30 чек-листа) перед публикацией стабильного Release v2.0.34.
+
+## 2.0.33 — локальная версия; не опубликована
+
+### Изменено
+
+- Стандартная громкость типов теперь **50%** вместо80%: для новых установок и fallback в admin/overlay. Уже сохранённое значение пользователя не перезаписывается.
+- Громкость действует как `HTMLAudioElement.volume` внутри Browser Source `Типы`: цифровой коэффициент перед аудиомикшером OBS. Сам звуковой файл, Windows и микшер не изменяются. Настройка применяется к preview и новым уведомлениям.
+
+### Проверки
+
+- Полный pipeline PASS: core **285/285**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Package: 47 entries, 2248685 bytes, SHA256 `d0b7f637a1a30e31aaf8ff0700e87426983be816da867369da9bae29dcd7de1d`.
+- Live backup: `backups\manual\20261219-223451-pre-v2.0.33-sound-volume-50`. Live2.0.33 и `/queue.json` содержат `tipSoundVolume:50`, served `/overlay` имеет dynamic URL/volume и fallback50.
+- Диагностика пользовательского случая: admin и queue одинаково показывали36%, то есть настройка доходит до backend. Для сброса старого cached JS в Browser Source `Типы` нужно **«Обновить кэш текущей страницы»** в OBS; фактическую громкость следующего alert владельцу проверить вручную. Public GitHub остаётся2.0.17.
+
+## 2.0.32 — локальная версия; не опубликована
+
+### Добавлено
+
+- Новая карточка **«Звук уведомления»**: фиолетовая иконка динамика, текущий файл с форматом/размером и кнопка **«Прослушать»**.
+- Ползунок громкости 0–100% сохраняется в SQLite и применяется и к прослушиванию, и к новым уведомлениям в OBS.
+- MP3/WAV/OGG до16 MiB можно заменить через file picker или широкий drag-and-drop. Проверяются сигнатуры; пользовательский файл атомарно хранится в `TipBot/data/tip-sound` и переживает updates/restart.
+- Кнопка **«По умолчанию»** возвращает `Ui_coins.mp3` без изменения выбранной громкости. `/queue.json` содержит trailing `tipSoundUrl` и `tipSoundVolume`.
+
+### Проверки
+
+- Полный pipeline PASS: core **285/285**, updater **20/20**, EBS **46/46**, frontend **9/9**, JS syntax/static/AppDomain/disposable update/package. Package: 47 entries, 2248011 bytes, SHA256 `37d898e21faff14a35c8fa10888c670f1bc38cb0c00d1b0f155fc96fc652d36e`.
+- Live backups: `backups\manual\20261219-210423-pre-v2.0.32-tip-sound` и `20261219-210842-pre-v2.0.32-sound-reset`. Live2.0.32/schema8/integrity/WSS PASS.
+- Live Chrome PASS: drop 68px на всю ширину, volume35% в preview/queue, real drop WAV, served bytes, playback, persistence после host restart. Исходные `Ui_coins.mp3` и80% восстановлены штатным API. Screenshot `tools/obj/settings-v2032-sound.png`. Public GitHub остаётся2.0.17.
+
+## 2.0.31 — локальная версия; не опубликована
+
+### Изменено
+
+- Для модератора выбран **T1**: в «Команды и aliases» используется официальный Twitch badge 72×72 — зелёная плашка с белым мечом. Самодельный outline SVG удалён.
+- PNG добавлен как обязательный asset `assets/twitch-moderator-badge.png` в local route, deploy, updater payload и friend package. Иконка зрителя и остальные подсказки не изменены.
+
+### Проверки
+
+- Полный pipeline PASS: core **281/281**, updater **20/20**, EBS **46/46**, frontend **9/9**, JS/static/AppDomain/disposable update/package. Package: 47 entries, 2241360 bytes, SHA256 `d3c88e317c118769981b502fe7c3fb98a841af0c81b824e2fe16a389c1c33b1e`.
+- Live backup: `backups\manual\20261219-185707-pre-v2.0.31-twitch-moderator`. Live2.0.31/schema8/integrity/WSS PASS. Served/live/source PNG побайтно совпадают.
+- Live Chrome PASS: `naturalWidth/naturalHeight=72`, rendered 24×24, source `/assets/twitch-moderator-badge.png`; plus/help regression на521/320/240 сохраняется. Screenshot `tools/obj/settings-v2031-aliases.png`. Public GitHub остаётся2.0.17.
+
+## 2.0.30 — локальная версия; не опубликована
+
+### Добавлено
+
+- Рядом с каждой из **34 ситуаций** появилась маленькая кнопка `>`. Она открывает поверх панели read-only описание простым языком: когда возникает ситуация, что делает бот и меняются ли баланс или блокировка.
+- Подсказка закрывается повторным нажатием `>`, кликом снаружи и `Escape`; при закрытии фокус возвращается кнопке. Открытый popover защищён от пересоздания периодическим snapshot и остаётся внутри viewport на 521/320/240 px.
+
+### Изменено
+
+- Кнопка добавления alias увеличена до **38×38**, сам SVG `+` — до **22×22** с отключённым flex-сжатием и точным центрированием.
+- Иконки зрителя и модератора получили светлый stroke вместо чёрной заливки, рамку и подсветку: голубую для зрителя и янтарную для модератора.
+
+### Проверки
+
+- Полный pipeline PASS: core **281/281**, updater **20/20**, EBS **46/46**, frontend **9/9**, JS syntax/static/AppDomain/disposable update/package. Все 34 response keys имеют описания.
+- Generic friend package: 46 entries, 2239459 bytes, SHA256 `801e619f63c0e9a1c7d4c86737251893f43862d7deaf7645588077e3ebd7ffd7`.
+- Live backup: `backups\manual\20261219-170628-pre-v2.0.30-command-help`. Live2.0.30/schema8/integrity/WSS PASS; source/live admin совпадают.
+- Read-only live Chrome PASS: размеры/центрирование `+`, светлые role styles, 34/34 подсказки, snapshot persistence, повторный click/outside/Escape/focus и popover bounds на521/320/240. Screenshots `tools/obj/settings-v2030-aliases.png` и `settings-v2030-response-help.png`. Профиль команд не изменялся. Public GitHub остаётся2.0.17.
+
+## 2.0.29 — локальная версия; не опубликована
+
+### Изменено
+
+- Общая кнопка **«Сохранить команды и ответы»** удалена. Каждый ответ редактируется отдельно: при фокусе поле получает обводку, а под ним появляются `✓` и `×`.
+- `✓` сохраняет только это изменение через существующий transactional profile save. `×` возвращает текст, который был до фокуса. Save/cancel/reset используют актуальный response из последнего snapshot по `key`; активный draft защищён от пересоздания поля каждые 2 секунды.
+- Добавление и удаление aliases сохраняется автоматически через тот же canonical save.
+- **«Команды и aliases»** по умолчанию свёрнута; секция ответов свёрнута по умолчанию.
+- Плюсик заменён на inline SVG `+`, геометрически отцентрованный внутри области.
+- Выбран и реализован вариант **D2**: рядом с каждым ответом находятся иконка и подпись **«По умолчанию»**. Кнопка сохраняет авторитетный `defaultText`, который backend возвращает для каждого response и не разрешает подменить клиенту.
+- На ширине 521 и 320 px ответы сохраняют таблицу **«СИТУАЦИЯ | ОТВЕТ БОТА»**. На экстремально узких 240 px заголовки находятся непосредственно внутри каждой пары ситуация→ответ; overflow отсутствует.
+
+### Проверки
+
+- Полный pipeline PASS: core **281/281**, updater **20/20**, EBS **46/46**, frontend **9/9**, JS syntax/static/AppDomain/disposable update/package.
+- Generic friend package: 46 entries, 2236291 bytes, SHA256 `710cf232600d79d5cac25c7aea9c6d8fe3584fcd89e15020ec695f0c94903617`.
+- Live backup: `backups\manual\20261219-160013-pre-v2.0.29-command-reset`. Live2.0.29/schema8/integrity/WSS PASS; source/live DLL совпадают.
+- Live Chrome подтвердил сохранение `✓`, отмену `×`, сброс D2, snapshot-safe focus/draft и восстановление исходного ответа на 521/320/240 px. Screenshot `tools/obj/settings-v2029-inline-editor.png`; тестовый текст не остался в профиле. Public GitHub остаётся2.0.17.
+
+## 2.0.28 — локальная версия; не опубликована
+
+### Изменено
+
+- Заголовок карточки теперь **«Стилизировать бота под себя (команды и ответы)»**.
+- Кнопка добавления alias содержит только центрированный `+`, без текста `alias`.
+
+### Проверки
+
+- Полный pipeline PASS: core **280/280**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 2234674 bytes, SHA256 `2c10b2c53491cd325980297e4f37c42c2bc215223937896ef5c4f8e813895bec`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261219-035950-pre-v2.0.28-command-editor` и updater `20261219-035950-7776913`. Live2.0.28/schema8/integrity/WSS PASS.
+- Live Chrome подтвердил заголовок, `+` и compact collapsible layout. Screenshot `tools/obj/settings-v2028-command-editor.png`. Настройки не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.27 — локальная версия; не опубликована
+
+### Изменено
+
+- Карточка переименована в **«Стилизировать бота под себя (команды и ответы)»**.
+- **«Команды и aliases»** теперь collapsible. Пояснение формата идёт под каждой командой, а вместо `+ alias` используется одна отцентрированная иконка `+`.
+- Для различения добавлены небольшие иконки пользователя и меча модератора. Для баланса две строки: свой баланс и чужой баланс для модератора.
+- **«Ответы бота»** стали collapsible-таблицей R4 с короткими названиями ситуаций и полем ответа.
+- `!скокатипов @ник_пользователя` добавлен как read-only способ посмотреть баланс другого существующего пользователя для Broadcaster/Moderator. Неизвестный пользователь не создаётся.
+
+### Проверки
+
+- Добавлены target balance tests, moderator/unknown/ambiguous paths и generic smoke для `!скокатипов @Smoke_User`. Полный pipeline будут зафиксированы после выполнения.
+
+## 2.0.26 — локальная версия; не опубликована
+
+### Добавлено
+
+- Новая карточка **«Настройка команд»** с alias editor и response templates в формате **триггер → ответ**.
+- Все TipBot chat commands переведены на один generic dispatcher; aliases и ответы применяются без restart, Import и изменения `actions.json`/`commands.json`.
+- Runtime command profile хранится в `app_state` с полной валидацией, атомарной заменой и dedupe через `admin-panel-command-profile`.
+- Можно добавлять aliases вроде `!типнуть`, редактировать ответы под стиль канала и использовать placeholders `{user}`, `{target}`, `{amount}`, `{free}`, `{paid}`, `{dailyCap}`, `{command}`.
+- Добавлен публичный `COMMANDS_RU.md` с командами для обычных пользователей, Broadcaster/Moderator и отдельным DA разделом.
+- Подготовлены 10 SVG вариантов иконки в `design/admin-settings-variants/command-icon-options.html` и PNG.
+
+### Миграция
+
+- Configured updater удаляет старые native TipBot commands и type-401 triggers один раз, сохраняя unrelated profile и code-only wrappers. После этого новые aliases не требуют изменений профиля.
+- Единственный generic `TipBot Chat Message` владеет command dispatch и native empty-response guard/send. Extension direct chat path не меняется.
+
+### Проверки
+
+- Полный pipeline PASS: core **278/278**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Legacy one-off patch fixtures сохраняют свой pre-2.0.26 layout через `LEGACY_RESPONSE_ACTIONS`.
+- Generic alias/template smoke: `!типнуть`, custom pause и balance responses применяются через generic dispatcher; `COMMANDS_RU.md` входит в пакет46 entries.
+- Generic friend package: 2231932 bytes, SHA256 `269059e704cdf49000247c7adc3872f8d7e2663090790d8d5221da34ece52e21`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261218-193147-pre-v2.0.26-command-profile` и `20261218-193421-pre-v2.0.26-command-profile-camelcase`. Live2.0.26/schema8/integrity/WSS PASS.
+- Migration удалила 7 commands/7 type-401/5 tails: actions15, commands2 (только DA), triggers8, один generic response плюс отдельный DA response. Повторный update: 0/0/0, профиль byte-idempotent.
+- Live UI: `!типнуть` и custom pause template сохранены и затем восстановлены к defaults; `commandProfile` camelCase подтверждён. Screenshot `tools/obj/settings-v2026-command-profile.png`. Ручная проверка владельцем в Twitch chat ещё не подтверждена.
+
+## 2.0.25 — локальная версия; не опубликована
+
+### Изменено
+
+- Close button опущена так, чтобы разделительная линия проходила точно через её центр: `top:-19px` при высоте38px.
+- Z-index увеличен до10, поэтому кнопка всегда находится поверх изображения и остальных элементов редактора.
+
+### Проверки
+
+- Полный pipeline PASS: core **273/273**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2220222 bytes, SHA256 `21b07e00671bdcdfec9e1807c09ca1432432179eb07b1353205bcabdb2d77f2a`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-214114-pre-v2.0.25-avatar-close-center` и updater `20261217-214114-5748555`. Live2.0.25/schema8/integrity/WSS PASS.
+- Live Chrome: divider проходит через центр38px close button, кнопка поверх редактора и закрывает его без сохранения. Screenshot `tools/obj/settings-v2025-avatar-close-center.png`. Avatar/settings не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.24 — локальная версия; не опубликована
+
+### Изменено
+
+- Close button avatar editor перемещена в выбранную пользователем позицию **V3**: `right:-8px; top:-28px`, немного выше и правее разделительной линии.
+- Unicode `×` заменён на inline SVG с геометрически центрированным перекрестием; flex-контейнер выравнивает SVG точно по центру кнопки.
+
+### Проверки
+
+- Полный pipeline PASS: core **273/273**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2219982 bytes, SHA256 `129f5d939fc10e673415d18cb1635659c5e5ffa0a56c53532d1a7118d06add86`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-213233-pre-v2.0.24-avatar-close-v3` и updater `20261217-213233-6559109`. Live2.0.24/schema8/integrity/WSS PASS.
+- Live Chrome подтвердил позицию V3 и закрытие editor; SVG X визуально центрирован внутри кнопки. Screenshot `tools/obj/settings-v2024-avatar-close-v3.png`. Avatar/settings не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.23 — локальная версия; не опубликована
+
+### Изменено
+
+- Высота drag-and-drop зоны увеличена вдвое — до **68px**.
+- В правом верхнем углу avatar editor добавлен большой крестик **×** для закрытия без сохранения.
+- Кнопка **«Отмена»** перемещена к правому краю панели редактирования.
+
+### Проверки
+
+- Полный pipeline PASS: core **273/273**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2219660 bytes, SHA256 `d9af033e05eee374d9ccbfbcc0fad9560218660cba0ae764686dc448c6e30170`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-212045-pre-v2.0.23-avatar-close` и updater `20261217-212045-5395077`. Live2.0.23/schema8/integrity/WSS PASS.
+- Live Chrome: drop height68px, close button38×38 справа сверху, Cancel у правого края, close скрывает editor без сохранения. Screenshot `tools/obj/settings-v2023-avatar-close.png`. Avatar/settings не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.22 — локальная версия; не опубликована
+
+### Изменено
+
+- Общая кнопка **«Сохранить изменения»** перемещена в самый низ настроек и связана с `rateForm` через атрибут `form`.
+- Из описания аватарки удалён текст про отдельное сохранение исходника.
+- **«По центру»** теперь центрирует текущий crop без изменения его размера/zoom.
+- Рядом с заменой добавлена drag-and-drop зона: перетаскивание PNG/JPEG сразу открывает редактор, прежний file picker сохранён.
+- Zoom range, Apply, `− / +` и nudge buttons используют amber accent цвета avatar card вместо зелёного.
+
+### Проверки
+
+- Полный pipeline PASS: core **273/273**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2219253 bytes, SHA256 `397364db93810837002c9f5dce23b45b6ee413060a8fe50efe2d37c10fa188a7`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-202753-pre-v2.0.22-avatar-ux` и updater `20261217-202754-1156541`. Live2.0.22/schema8/integrity/WSS PASS.
+- Live Chrome: save ниже avatar card и связан с rateForm; Center сохранил crop width; drop PNG открыл editor; range accent=`rgb(255,198,120)`. Screenshot `tools/obj/settings-v2022-avatar-ux.png`. Avatar и numeric settings не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.21 — локальная версия; не опубликована
+
+### Добавлено
+
+- Новая карточка **«Аватарка стримера»** с текущим cropped preview, выбором PNG/JPEG, редактированием обрезки и полной заменой.
+- Полный normalized original сохраняется отдельно от производной; recrop не требует повторной загрузки файла.
+- Inline editor показывает весь исходник, затемнение снаружи fixed-ratio 206:117 области, rule-of-thirds, drag/corner resize, zoom, nudge и keyboard controls.
+- Сервер создаёт **412×234 PNG** для качества 2×; OBS получает готовую картинку через trailing `streamerAvatarUrl` и обновляет также активные alerts.
+- Атомарные generations под `TipBot/data/streamer-avatar`: previous avatar сохраняется при ошибках, duplicate requestId идемпотентен, custom data переживает updates/migration и не попадает в friend ZIP.
+- Добавлены защищённые replacement/recrop API, versioned original/crop GET, snapshot metadata, EXIF normalization и ограничения16 MiB/6000px/20 MP. Schema остаётся8.
+
+### Проверки
+
+- Store tests 10/10 и focused avatar/LocalOverlay tests 41/41: pixels/dimensions, duplicates/restart/failure preservation, security/HTTP и canonical responses.
+- Полный pipeline PASS: core **273/273**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Synthetic `data/streamer-avatar` сохраняется через migration/normal update.
+- Generic friend package: 45 entries, 2218405 bytes, SHA256 `9895e1a3b661b55639ad837a1391476d2b9b3aab52533ae8d3052c7c367ebe68`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-195615-pre-v2.0.21-streamer-avatar` и updater `20261217-195616-0510738`. Live2.0.21/schema8/integrity/WSS PASS.
+- Live Chrome: replacement800×600, full-image editor, zoom/nudge/Apply, recrop без file, новая generation, byte-identical original и актуальный queue URL. Output412×234 проверен. Screenshot `tools/obj/settings-v2021-avatar-editor-visible.png` и `settings-v2021-avatar-card.png`.
+- После проверки созданные test generations удалены и host перезапущен; исходный `rakiyana_avatar_icon.png` снова активен, `connectedChannels=1`. Ручная OBS-проверка владельцем не подтверждена.
+
+## 2.0.20 — локальная версия; не опубликована
+
+### Изменено
+
+- Стрелка донатной формулы помещена в flex-контейнер высотой ровно40px и центрируется по вертикали точно как соседние inputs.
+- Донатный пример упрощён до `Например: 120 ₽ → 6 доп. типов`; daily — `Например: 4/5 + 3 → 5/5` с актуальными значениями.
+- Для ежедневного пополнения выбрана иконка **D2 — календарь с отметкой**, для нового пользователя — **N1 — человек с плюсом**. Оба SVG соответствуют цвету карточек.
+
+### Проверки
+
+- Полный pipeline PASS: core **260/260**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2206734 bytes, SHA256 `9b5e83136145e1970008635fd12f90271caa29a237d39a2e35b6579a22d8d774`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-190234-pre-v2.0.20-settings-icons` и updater `20261217-190235-1516965`. Live2.0.20/schema8/integrity/WSS PASS.
+- Live geometry: inputCenter=arrowCenter=`385.390625`, arrow height40px. Оба SVG и короткие примеры подтверждены. Screenshot `tools/obj/settings-v2020-live.png`. Настройки не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.19 — локальная версия; не опубликована
+
+### Изменено
+
+- Карточка донатов переименована в **«Типы за донат»**; подсветка динамического примера теперь использует голубой цвет карточки.
+- Знак рубля и стрелка стали контрастнее; стрелка центрирована относительно input. Labels **«Каждые»** и **«Начислить»**, а также числа центрированы по ширине полей.
+- Daily example упрощён до формата `прим. 4/5 + 3 → 5/5` с актуальными значениями.
+- Карточка нового зрителя переименована в **«Новый пользователь»**.
+- У save row удалены внешняя граница и фон; summary и кнопка остались на месте.
+- Текущие иконки пока сохранены; кандидаты D1–D5/N1–N5 подготовлены отдельным макетом для выбора.
+
+### Проверки
+
+- Полный pipeline PASS: core **260/260**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2206206 bytes, SHA256 `a31617655531ee403217c50283555e1bb62c7d790018c166f67b96c2402951dd`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-184904-pre-v2.0.19-settings-polish` и updater `20261217-184904-5589018`. Live2.0.19/schema8/integrity/WSS PASS.
+- Live Chrome подтвердил заголовки, голубой example, центрирование labels/values/arrow, простой daily example и save без внешнего блока. Screenshot `tools/obj/settings-v2019-live.png`. Настройки не менялись; ручная OBS-проверка не подтверждена.
+
+## 2.0.18 — локальная версия; не опубликована
+
+### Изменено
+
+- Вкладка **«Настройки»** переработана по выбранному дизайн-макету: три крупные карточки с разными accent borders, иконками и понятными заголовками.
+- **«Дополнительные типы за донаты»**: формула `Каждые Y ₽ → Начислить X типов` вместо технических X/Y полей.
+- **«Ежедневное пополнение»** и **«Старт для нового зрителя»** получили отдельные описания и крупные поля.
+- Добавлены динамические примеры донатного начисления и daily clamp, а также live summary текущих значений перед общим сохранением.
+- Есть индикатор несохранённых изменений и sticky save row с яркой кнопкой **«Сохранить изменения»**.
+- Сохранены все шесть полей, validation, cap-decrease confirmation, requestId/retry, dirty/pending snapshot protection и canonical settings. Backend и schema8 не меняются.
+
+### Проверки
+
+- Полный pipeline PASS: core **260/260**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package.
+- Generic friend package: 45 entries, 2205693 bytes, SHA256 `2696dface22b5858fb81e280ce04aed8b13bb0312ba89c4af7007fe663cd5354`. Public GitHub остаётся2.0.17.
+- Live backups: `backups\manual\20261217-181716-pre-v2.0.18-settings-cards` и updater `20261217-181716-9121229`. Live2.0.18/schema8/integrity/WSS PASS.
+- Live Chrome: три карточки, dynamic120₽/daily clamp, dirty badge, summary и snapshot protection PASS;521px без document overflow. Screenshots `tools/obj/settings-v2018-live.png` и `settings-v2018-narrow.png`. Настройки для проверки не сохранялись; live values50₽/3, cap5, grant3, initial3/20 сохранены.
+
 ## 2.0.17 — публичный GitHub Release
 
 ### Изменено

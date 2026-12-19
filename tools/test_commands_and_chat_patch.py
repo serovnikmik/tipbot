@@ -22,8 +22,8 @@ def old_source() -> str:
 
 
 def pin_legacy_import() -> None:
-    patcher.central_patch.IMPORT = ROOT / "release_repo" / "streamerbot" / "tipbot.sb"
-    patcher.central_patch.IMPORT_SHA256 = ROOT / "release_repo" / "streamerbot" / "tipbot.sb.sha256"
+    patcher.central_patch.IMPORT = ROOT / "tools" / "fixtures" / "v2.0.7" / "tipbot.sb"
+    patcher.central_patch.IMPORT_SHA256 = ROOT / "tools" / "fixtures" / "v2.0.7" / "tipbot.sb.sha256"
 
 
 def refuse_current_import() -> None:

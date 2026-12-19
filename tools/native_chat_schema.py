@@ -5,12 +5,11 @@ from __future__ import annotations
 import uuid
 
 NAMESPACE = uuid.UUID("bd28352d-b7e4-4b4a-b4a0-3ae095c7d998")
-RESPONSE_ACTIONS = {
-    "TipBot Tip Command",
-    "TipBot Balance Command",
-    "TipBot Admin Grant",
-    "TipBot Block Tips",
-    "TipBot Unblock Tips",
+RESPONSE_ACTIONS = {"TipBot Chat Message"}
+# Historical one-off patch fixtures intentionally retain the pre-2.0.26 layout.
+LEGACY_RESPONSE_ACTIONS = {
+    "TipBot Tip Command", "TipBot Balance Command", "TipBot Admin Grant",
+    "TipBot Block Tips", "TipBot Unblock Tips",
 }
 
 

@@ -23,7 +23,7 @@ for action in document["data"]["actions"]:
         assert native[0]["pin"] is False and native[0]["pinToStreamEnd"] is False
     else:
         assert not native, "Unexpected native response on " + action["name"]
-print("Host smoke import check: five exact type-10 native responses and empty-message guards: OK")
+print("Host smoke import check: one generic type-10 native response and empty-message guard: OK")
 subprocess.run([sys.executable, str(TOOLS / "prepare_host_loader_smoke.py")], cwd=ROOT, check=True)
 env = os.environ.copy()
 env.setdefault("DOTNET_CLI_HOME", str(ROOT / ".dotnet-home"))

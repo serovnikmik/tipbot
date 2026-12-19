@@ -524,6 +524,48 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             throw new InvalidOperationException("Extension identity failure did not return an explicit error and direct chat.");
         CPHHost.ExtendedUser = null;
 
+        object originalProfile = Invoke(engine, "GetChatCommandProfile", new object[0]);
+        object restoreProfile = Invoke(engine, "GetChatCommandProfile", new object[0]);
+        object editedProfile = originalProfile;
+        foreach (object alias in (System.Collections.IEnumerable)Property(editedProfile, "Aliases"))
+        {
+            if ((string)Property(alias, "Operation") == "tip")
+                ((System.Collections.IList)Property(alias, "Commands")).Add("!типнуть");
+        }
+        foreach (object response in (System.Collections.IEnumerable)Property(editedProfile, "Responses"))
+        {
+            if ((string)Property(response, "Key") == "tip.paused") SetProperty(response, "Text", "@{user}: стоп типы");
+            if ((string)Property(response, "Key") == "balance.success")
+                SetProperty(response, "Text", "{user} имеет {free}/{dailyCap} и {paid}");
+        }
+        object commandProfileRequest = Activator.CreateInstance(tipBot.GetType("TipBot.ChatCommandProfileRequest", true));
+        SetProperty(commandProfileRequest, "RequestId", Guid.NewGuid().ToString("D"));
+        SetProperty(commandProfileRequest, "Profile", editedProfile);
+        Invoke(engine, "SetChatCommandProfile", commandProfileRequest);
+        Invoke(engine, "SetTipsPaused", new object[] { true });
+        CPHHost.SetIdentity("smoke-runtime-alias-paused");
+        CPHHost.Args["message"] = "!типнуть";
+        Require(adapter.ProcessChatMessage(), "runtime alias and paused response template");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "@Smoke_User: стоп типы")
+            throw new InvalidOperationException("Runtime alias/response template was not applied by generic dispatcher.");
+        CPHHost.SetIdentity("smoke-runtime-balance-template");
+        CPHHost.Args["message"] = "!скокатипов";
+        Require(adapter.ProcessChatMessage(), "runtime balance response template");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "Smoke_User имеет 0/3 и 16")
+            throw new InvalidOperationException("Runtime balance template was not applied by generic dispatcher: "
+                + CPHHost.Messages[CPHHost.Messages.Count - 1]);
+        Invoke(engine, "SetTipsPaused", new object[] { false });
+        CPHHost.SetIdentity("smoke-runtime-target-balance");
+        CPHHost.Args["role"] = "3";
+        CPHHost.Args["message"] = "!скокатипов @Smoke_User";
+        Require(adapter.ProcessChatMessage(), "moderator target balance through generic dispatcher");
+        if (CPHHost.Messages[CPHHost.Messages.Count - 1] != "Smoke_User имеет 0/3 и 16")
+            throw new InvalidOperationException("Moderator target balance template failed: " + CPHHost.Messages[CPHHost.Messages.Count - 1]);
+        object restoreProfileRequest = Activator.CreateInstance(tipBot.GetType("TipBot.ChatCommandProfileRequest", true));
+        SetProperty(restoreProfileRequest, "RequestId", Guid.NewGuid().ToString("D"));
+        SetProperty(restoreProfileRequest, "Profile", originalProfile);
+        Invoke(engine, "SetChatCommandProfile", restoreProfileRequest);
+
         adapter.Dispose();
         if ((bool)Property(overlay, "IsRunning"))
             throw new InvalidOperationException("Dispose did not stop the local overlay listener.");
