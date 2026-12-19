@@ -10,7 +10,7 @@
 
 ### Проверки
 
-- Полный pipeline PASS: core **285/285**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Package: 47 entries, 2249336 bytes, SHA256 `82895688665c466bc290e5d52ea868990d0ea6874ff971cb1fbc9da57485b8b8`.
+- Полный release pipeline PASS: core **285/285**, updater **20/20**, EBS **46/46**, frontend **9/9**, static/AppDomain/disposable update/package. Финальный friend package: 47 entries, 2249577 bytes, SHA256 `4e9f28a66e9ba3021ce6ebbd79533ce2f9546ef61d2664a5364ab943f6448ed4`.
 - Live backup: `backups\manual\20261219-225348-pre-v2.0.34-sound-reset-50`. Live2.0.34: после установки63% reset вернул `Ui_coins.mp3` и50%, `/queue.json` подтверждает50.
 - 2026-12-20 владелец подтвердил ручное тестирование настроек звука (разделы28–30 чек-листа) перед публикацией стабильного Release v2.0.34.
 
