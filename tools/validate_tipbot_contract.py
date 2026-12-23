@@ -1655,6 +1655,19 @@ for needle in (
 for needle in ("currentStreamerAvatarUrl", "updateStreamerAvatar(latest.streamerAvatarUrl)", "record.streamer.src = next"):
     if needle not in tip_overlay_html:
         raise SystemExit("Overlay must use the snapshot streamerAvatarUrl and update active alerts: " + needle)
+for needle in (
+    "enterTimer: 0, holdTimer: 0, exitTimer: 0", "setTimeout(() => beginHold(record), enterMilliseconds + 50)",
+    "setTimeout(() => beginComplete(record), exitMilliseconds + 50)", "function playTipSound()",
+    "const playback = sound.play()", "typeof playback.catch === 'function'", "playTipSound();",
+):
+    if needle not in tip_overlay_html:
+        raise SystemExit("Overlay timer/audio failure recovery contract missing: " + needle)
+for needle in (
+    "TryRefreshOverlay();", "PressInputPropertiesButton", '\\"inputName\\":\\"Типы\\"',
+    '\\"propertyName\\":\\"refreshnocache\\"', "_overlayRefreshCompleted = true",
+):
+    if needle not in SOURCE:
+        raise SystemExit("OBS overlay cache refresh contract missing: " + needle)
 
 # Runtime command profile: one generic dispatcher, SQLite aliases/templates,
 # protected complete-document save and no native commands after migration.
@@ -1700,8 +1713,8 @@ if 'case "/assets/twitch-moderator-badge.png":' not in OVERLAY_CORE:
 version_text = (ROOT / "VERSION").read_text(encoding="ascii").strip()
 if not re.fullmatch(r"\d+\.\d+\.\d+", version_text):
     raise SystemExit("VERSION must contain strict numeric X.Y.Z")
-if version_text != "2.0.34":
-    raise SystemExit("Approved tip sound reset release must use VERSION 2.0.34")
+if version_text != "2.0.35":
+    raise SystemExit("Approved TipStreamersSetup release must use VERSION 2.0.35")
 version_props = (ROOT / "Directory.Build.props").read_text(encoding="utf-8-sig")
 for needle in ("InformationalVersion", "TipBotVersion", "AssemblyVersion"):
     if needle not in version_props:

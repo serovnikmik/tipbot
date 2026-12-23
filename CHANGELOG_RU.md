@@ -2,7 +2,41 @@
 
 Здесь фиксируются пользовательские изменения каждой версии. Новые версии добавляются сверху. Перед публикацией Release обновить статус версии и проверить, что `VERSION`, журнал и GitHub Release совпадают.
 
-## 2.0.34 — стабильный GitHub Release
+## 2.0.35 — стабильный GitHub Release
+
+### Добавлено
+
+- Новый самодостаточный **`TipStreamersSetup.exe`** для чистой Windows x64 установки: встроенный проверенный TipBot package, скачивание официального Streamer.bot **1.0.7** с pinned size/SHA256 и установка root updater.
+- На первом экране выбирается диск установки: `<диск>:\TipStreamers.bot`. Все производные пути обновляются вместе с InstallRoot. Имя канала проверяется до скачивания/записей; preflight/error logging больше не создаёт InstallRoot и не вызывает ложное «папка уже существует» при повторе.
+- Графический мастер: имя канала, официальный Twitch **Login** для канала/бота в Streamer.bot, проверка OBS WebSocket, автоматический профиль, DonationAlerts OAuth через локальный `DoAction`, создание Browser Source **`Типы`** и необязательного **`Донат`**.
+- Автоматически создаются 15 Actions, `TipBot State`, две Broadcaster-only DonationAlerts-команды, три Action Trigger, два Timed Action, OBS connection 0 и loopback Streamer.bot WebSocket `127.0.0.1:8080`. Ручные Import/Commands/Actions/Timers больше не нужны для чистой установки.
+- Профиль записывается атомарно с manual backup и byte-exact rollback; существующая `C:\TipStreamers.bot` не перезаписывается. OBS sources получают cleanup при частичном сбое, OAuth/health можно повторить.
+- На финальном экране доступны открытие админки и контрольный тип. Twitch access/refresh tokens установщик не получает; OBS password не пишется в журнал; DonationAlerts проверяется по `da.donation.reconciliation.baseline.v1=1`.
+- **«Открыть Streamer.bot»** теперь восстанавливает существующее скрытое/свёрнутое окно через Win32 и выводит его на передний план вместо no-op. При tray-only состоянии используется повторный запуск для single-instance активации. Закрытие host тоже сначала восстанавливает окно и затем обрабатывает confirmation.
+- **«Проверить Twitch»** использует фактические поля `platforms.twitch.broadcastUserId`/`botUserId` и `connected`/`disconnected`. Для теста можно войти одним аккаунтом в Broadcaster и Bot Account; отдельный бот остаётся рекомендацией для постоянной работы.
+- Поле имени уточняет **«просто ник, без @ и ссылки»**, кнопка переименована в **«Проверить подключение к Twitch»**. OBS/DA получили collapsible **«Где взять?»** с текстом и визуальными схемами, AutoScroll и отдельными UI-smoke screenshots.
+- Group 1 URL явно необязательна: пустое поле не мешает типам/OAuth, но `Донат` создаётся только при ссылке. Добавлены zero-width normalization, точные sanitized ошибки whitespace/формата и regression test фактического DonationAlerts widget URL.
+- OBS help заменён на редактируемую трёхстраничную галерею реальных screenshots из `src/TipBotInstaller/HelpImages`: Enable WebSocket Server → Server Settings → Connect Info. Третий asset sanitized: plaintext password и весь QR полностью перекрыты. UI-smoke переключает все три страницы и сохраняет их screenshots.
+- Исправлена ложная бесконечная проверка `daUserId`: обычный DA OAuth его не сохраняет. Readiness использует non-secret `da.donation.reconciliation.baseline.v1=1`. OAuth page объясняет callback и независимость от Group1, содержит fresh-link retry после125s без parallel auth и кнопку `app\logs`; финальный экран показывает «DonationAlerts: подключён».
+
+### Исправлено
+
+- **Overlay типов:** вход, удержание, выход и `/complete` теперь имеют timer fallback в дополнение к `animationend`. Пропущенное событие анимации в Chromium OBS больше не оставляет тип бесконечно в `claimed`.
+- Создание карточки и её жизненный цикл устанавливаются **до** запуска звука. Синхронная ошибка `Audio`, отклонённый Promise и старый вариант `play()` без Promise изолированы и не могут прервать alert; выбранные URL/громкость сохраняются.
+- После запуска host адаптер через существующий OBS connection 0 один раз вызывает `PressInputPropertiesButton` → `refreshnocache` для Browser Source **`Типы`**. При отсутствии подключения попытка повторяется перед следующим outbox dispatch, поэтому обновлённый HTML не остаётся заменённым старым cached JavaScript.
+- В `TipStreamersSetup-v2.0.35.exe` встраивается именно финальный friend ZIP с этим исправлением; установщик не скачивает старую версию TipBot отдельно.
+
+### Проверки
+
+- Installer tests **7/7**: реальный friend payload/manifest/deploy, exact profile/bindings, rollback, OBS auth vector, Twitch response fixtures, ZIP traversal, official Streamer.bot release pin.
+- Clean disposable host-smoke PASS: официальный Streamer.bot 1.0.7 → generated profile → реальные TipBot DLL/SQLite/admin/overlay → WebSocket `GetActions`/`GetBroadcaster` → контрольный `DoAction` tip и ledger → скрытие и восстановление окна через `HostController.Start`. Тест использует временную папку и не меняет live `C:\TipStreamers.bot`.
+- Финальный friend ZIP: 47 entries, 2257106 bytes, SHA256 `4e8e24fa5f34f73b6491bb5ec06f3630250eefbb86e87b6b5ab48a7504a370c5`. `TipStreamersSetup-v2.0.35.exe`: 2387456 bytes, SHA256 `eddd86980eacac3aaa217b5a0d55065a9e6d71254fd61752036f58e8a5251c0c`; embedded payload побайтно содержит этот friend ZIP, embedded manifest/SB version и official host download PASS. UI-smoke OAuth: `tools/obj/setup-da-oauth-page.png`; OBS gallery: `setup-obs-help-step1.png`, `setup-obs-help-step2.png`, `setup-obs-help-step3.png`.
+- Overlay regression PASS без `animationend`, при синхронном `Audio` exception и при `play()` без Promise: один alert дошёл до одного `/complete`. Полный pipeline: core **285**, updater **20**, installer **7**, EBS **46**, frontend **9**, static/adapter syntax/AppDomain/disposable update/package PASS.
+- Live backup: `backups\manual\20261223-175822-pre-v2.0.35-overlay`; configured update backup `20261223-175931-1419167`. Live2.0.35/schema8/integrity/DLL/overlay PASS, users4, balances7+33, note1, blocked0 сохранены. Log подтверждает `TipBot OBS browser source refresh requested for Типы` через существующий OBS connection 0.
+- Диагностика2.0.34: типы163/164 оставались active/claimed до открытия настоящего overlay в свежем Chromium, который завершил оба. После полного перезапуска OBS новый тип165 на неизменённом2.0.34 завершился `acknowledged`. Это подтверждает зависшую ранее загруженную OBS-страницу как общий сбой rollout; ручной звук и показ2.0.35 владельцем ещё не отмечены в checklist.
+- Полная проверка графического мастера с реальными Twitch/DonationAlerts/OBS должна быть выполнена в **Windows 10/11 x64 VM**; Ubuntu VM для неё не подходит. Ручное подтверждение владельца ещё не получено.
+
+## 2.0.34 — проблемный rollout; GitHub Release помечен prerelease
 
 ### Изменено
 

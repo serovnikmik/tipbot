@@ -48,6 +48,8 @@
   let demoSequence = 0;
   let currentStreamerAvatarUrl = '/assets/rakiyana_avatar_icon.png';
   const demoItems = [];
+  const enterMilliseconds = 650;
+  const exitMilliseconds = 850;
 
   function resize() {
     const scale = Math.min(1, innerWidth / 620, innerHeight / 804);
@@ -102,29 +104,51 @@
 
     element.append(viewer, streamer, viewerName, streamerName);
     stage.appendChild(element);
-    const record = {data, element, streamer, slot, state: 'entering', holdTimer: 0, retryTimer: 0};
+    const record = {
+      data, element, streamer, slot, state: 'entering',
+      enterTimer: 0, holdTimer: 0, exitTimer: 0, retryTimer: 0
+    };
     records.set(data.id, record);
 
-    const sound = new Audio(latest.tipSoundUrl || '/assets/Ui_coins.mp3');
-    const configuredVolume = Number(latest.tipSoundVolume);
-    sound.volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(100, configuredVolume)) / 100 : .5;
-    sound.play().catch(() => {});
     element.addEventListener('animationend', event => {
-      if (event.animationName === 'enter-right' && record.state === 'entering') {
-        element.classList.remove('enter');
-        record.state = 'holding';
-        record.holdTimer = setTimeout(() => startExit(record), latest.holdMilliseconds || 9000);
-      } else if (event.animationName === 'exit-right' && record.state === 'exiting') {
-        record.state = 'completing';
-        complete(record);
-      }
+      if (event.animationName === 'enter-right') beginHold(record);
+      else if (event.animationName === 'exit-right') beginComplete(record);
     });
+    record.enterTimer = setTimeout(() => beginHold(record), enterMilliseconds + 50);
+    playTipSound();
+  }
+
+  function playTipSound() {
+    try {
+      const sound = new Audio(latest.tipSoundUrl || '/assets/Ui_coins.mp3');
+      const configuredVolume = Number(latest.tipSoundVolume);
+      sound.volume = Number.isFinite(configuredVolume) ? Math.max(0, Math.min(100, configuredVolume)) / 100 : .5;
+      const playback = sound.play();
+      if (playback && typeof playback.catch === 'function') playback.catch(() => {});
+    } catch (_) {}
+  }
+
+  function beginHold(record) {
+    if (record.state !== 'entering') return;
+    clearTimeout(record.enterTimer);
+    record.element.classList.remove('enter');
+    record.state = 'holding';
+    record.holdTimer = setTimeout(() => startExit(record), latest.holdMilliseconds || 9000);
   }
 
   function startExit(record) {
     if (record.state !== 'holding') return;
+    clearTimeout(record.holdTimer);
     record.state = 'exiting';
     record.element.classList.add('exit');
+    record.exitTimer = setTimeout(() => beginComplete(record), exitMilliseconds + 50);
+  }
+
+  function beginComplete(record) {
+    if (record.state !== 'exiting') return;
+    clearTimeout(record.exitTimer);
+    record.state = 'completing';
+    complete(record);
   }
 
   async function complete(record) {
@@ -174,7 +198,9 @@
     const activeIds = new Set(latest.active.map(item => item.id));
     for (const record of Array.from(records.values())) {
       if (!activeIds.has(record.data.id) && record.state !== 'completing') {
+        clearTimeout(record.enterTimer);
         clearTimeout(record.holdTimer);
+        clearTimeout(record.exitTimer);
         clearTimeout(record.retryTimer);
         record.element.remove();
         records.delete(record.data.id);

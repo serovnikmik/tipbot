@@ -6,6 +6,34 @@
 
 > На основном компьютере локальный overlay уже развёрнут в `C:\TipStreamers.bot\app` и назначен источнику OBS **`Типы`**. Для нового компьютера само наличие ZIP не означает, что импорт, OAuth или OBS уже настроены. Не запускайте развёртывание поверх работающего Streamer.bot и не переносите другу `auth.db`, токены или личный профиль.
 
+## Графический установщик 2.0.35
+
+`src/TipBotInstaller` — framework-only WinForms/net48 x64 мастер **`TipStreamersSetup.exe`** для чистой установки. Он содержит friend ZIP как embedded resource, скачивает официальный Streamer.bot **1.0.7** по версионному HTTPS URL и проверяет pinned size **28 304 542 bytes** + SHA256 `47a4e56f7a8a3e5f09ec16a5ba14c50e034dd98d67d2dc1ec89a671994c1f5c5`. Пользователь выбирает fixed drive; InstallRoot создаётся как `<диск>:\TipStreamers.bot`, все AppRoot/TipBot/updater/backups/logs пути выводятся из него. Существующий InstallRoot не перезаписывается. Вложенные произвольные каталоги не предлагаются из-за фиксированных относительных framework-reference путей Streamer.bot.
+
+Имя канала валидируется до скачивания и любых записей. Preflight/error logging не создаёт InstallRoot или `logs`: журнал разрешён только после того, как установщик сам создал root либо начал установку. Пустая первая попытка поэтому не приводит к ложному «InstallRoot already exists» при повторном запуске.
+
+Мастер создаёт профиль Streamer.bot 1.0.7 из двух проверенных `.sb`: 15 Actions, 2 queues, 2 Broadcaster-only DA commands, 3 host triggers и 2 Timed Action. Перед записью сохраняются `actions.json`, `commands.json`, `settings.json`, `obs.json`; запись атомарна и при ошибке восстанавливает исходные байты. `websockets.autoStart` включается только на `127.0.0.1:8080`; HTTP server не требуется. OBS connection 0 записывается с `obsVersion=1`, auto-connect/reconnect/default.
+
+Twitch вход выполняется официальным **Login** в окне Streamer.bot; мастер использует `GetBroadcaster` только для проверки аккаунтов и не получает OAuth-токены. Поддерживается фактический response `platforms.twitch` с `broadcastUserId`/`botUserId` и списками `connected`/`disconnected`. Для теста разрешён один аккаунт в Broadcaster и Bot Account (`UsesSameAccount`); отдельный бот остаётся рекомендацией для постоянной работы. Поле имени уточняет «просто ник», а кнопка называется **«Проверить подключение к Twitch»**. DonationAlerts запускается через WebSocket `DoAction` на `-- DonationAlerts Autorization`. Готовность проверяется по non-secret persisted `da.donation.reconciliation.baseline.v1=1`: обычный OAuth не сохраняет `daUserId`, поэтому прежняя проверка была ложной. Access/refresh/socket tokens не читаются. OAuth page объясняет callback и отсутствие связи с Group1, позволяет получить fresh link после125s без parallel listeners и открыть `app\logs`. OBS использует отдельный obs-websocket v5 handshake и создаёт `Типы` 620×804 с `reroute_audio` + Monitor and Output, а также optional `Донат` из личной Group 1 URL. При частичном сбое созданные мастером inputs удаляются.
+
+OBS password и Group 1 имеют collapsible **«Где взять?»** с текстом и embedded images. OBS использует трёхстраничную галерею реальных screenshots из `src/TipBotInstaller/HelpImages` с `<`/`>` и подписями шагов; assets можно редактировать и пересобрать. Connect Info sanitized: password и весь QR перекрыты. DA пока использует generated bitmap схему. Страница использует AutoScroll. Group 1 пустая по умолчанию: без неё типы/OAuth работают, а `Донат` не создаётся. `SetupValidation.DonationAlertsUrl` удаляет zero-width formatting chars, разрешает empty и выдаёт отдельные sanitized ошибки для whitespace, length и формата без вывода token. `--ui-smoke` проверяет nickname label, Twitch button, expanded cards, все три OBS gallery pages/images/scrolling и сохраняет screenshots в `tools/obj`.
+
+`HostController` восстанавливает существующее скрытое/свёрнутое окно при **«Открыть Streamer.bot»**: перечисляет top-level windows точного PID, выполняет `ShowWindowAsync(SW_RESTORE)` и `SetForegroundWindow`; при tray-only состоянии повторно запускает exe для штатной single-instance активации. Перед graceful close окно также восстанавливается, а close confirmation обрабатывается через Windows UI Automation (`OkButton`/`Yes`). Принудительный kill не используется. Журнал `InstallRoot/logs/TipStreamersSetup.log` не содержит OBS password, DonationAlerts URL или OAuth-токены.
+
+Сборка и проверки:
+
+```bash
+python tools/package_friend_release.py
+python tools/package_friend_release.py --verify
+python tools/package_tipstreamers_setup.py
+dotnet run --project tests/TipBotInstaller.Tests/TipBotInstaller.Tests.csproj -c Release -p:Platform=x64
+dotnet run --project tests/TipBotInstaller.Tests/TipBotInstaller.Tests.csproj -c Release -p:Platform=x64 -- --host-smoke
+./deploy/TipStreamersSetup-v2.0.35.exe --verify-payload
+./deploy/TipStreamersSetup-v2.0.35.exe --verify-host-download
+```
+
+`--host-smoke` создаёт disposable official host, первый профиль, включает loopback API, применяет installer profile, запускает реальные TipBot DLL/SQLite/admin/overlay и проверяет WebSocket GetActions/GetBroadcaster + контрольный DoAction tip. Глубокий test path требует временные framework-reference copies из-за относительных reference paths Streamer.bot; production `C:\TipStreamers.bot\app` этого workaround не использует. Live установка и аккаунты не затрагиваются. Полный OAuth/OBS сценарий проверяется отдельно в Windows VM.
+
 ## 1. Назначение и архитектура
 
 Поток событий:
@@ -32,7 +60,7 @@ OBS connection 0 (признак эфира) ─────────┘     
 - `!датьтипы имя_пользователя x` — отдельная native Basic/**Start** команда только для broadcaster/moderator. Она принимает ровно два аргумента после фразы, допускает `@` перед именем и целое `x` от 1 до 1 000 000. Цель ищется по точному normalized login/display name среди уже существующих пользователей; lurker не создаётся. Начисляются только дополнительные/платные типы, без списания типа, alert/outbox или повторного начисления по тому же `msgId`. Подтверждение: **`@ник: начислено N дополнительных типов. теперь x/3 + y типов`**.
 - `!остудить @ник` и `!помиловать @ник` — отдельные native Basic/**Start** команды Broadcaster/Moderator для локального запрета/разрешения новых типов. Они не являются Twitch timeout/ban, не меняют баланс и работают только с существующим пользователем. Заблокированная попытка `!tip` получает **`ты типать не можешь`**, без списания/ledger/outbox; daily, донаты и старая очередь продолжаются.
 - Текстовый донат известного боту зрителя с отдельным ключевым словом даёт `3 * floor(сумма_RUB / 50)` платных типов. Неизвестный/неоднозначный ник, audio-донат, отсутствие слова или сумма менее 50 ₽ не дают начисления. Повторный `daId` не начисляется повторно.
-- После успешного списания claimed outbox передаётся в `LocalOverlayService`. Enqueue **не делает ack**: строка сохраняет исходный claim token и остаётся claimed, пока браузер после exit-анимации не вызовет `/complete`. Reload/crash не подтверждает показ; существующий claim lease и 30-секундный host timer восстанавливают элемент с теми же ID, цветом и palette index. Ошибка enqueue имеет прежние retry/dead-letter правила.
+- После успешного списания claimed outbox передаётся в `LocalOverlayService`. Enqueue **не делает ack**: строка сохраняет исходный claim token и остаётся claimed, пока браузер после exit-анимации не вызовет `/complete`. Entry/hold/exit дополнительно имеют timer fallback, поэтому пропущенное `animationend` не оставляет alert зависшим. Создание lifecycle предшествует изолированному запуску аудио. Reload/crash не подтверждает показ; существующий claim lease и 30-секундный host timer восстанавливают элемент с теми же ID, цветом и palette index. Ошибка enqueue имеет прежние retry/dead-letter правила. После startup адаптер через существующий OBS connection 0 один раз запрашивает `refreshnocache` для `Типы`; при disconnect повторяет перед следующим outbox dispatch.
 - Типы больше **не вызывают DonationAlerts Custom Alerts**. DonationAlerts donation events, донатный Browser Source и начисление платных типов не изменены. Локальный renderer повторяет claimed alert после lease, поэтому crash между фактическим показом и `/complete` может дать повторный показ: exactly-once при падении браузера невозможно гарантировать.
 
 ## 2. Требования
@@ -328,7 +356,7 @@ Marker использует тот же PNG и `opacity:.85`, что и Extensio
 
 ### `Ui_coins.mp3`
 
-Локальный overlay сам проигрывает `/assets/Ui_coins.mp3` при появлении блока. Вкладка **«Настройки» → «Звук уведомления»** позволяет изменить громкость, прослушать текущий файл и заменить его на собственный MP3/WAV/OGG до16 MiB через кнопку или drag-and-drop. Пользовательский файл и громкость сохраняются при обновлениях; **«По умолчанию»** возвращает исходный MP3 и громкость50%. Стандартная громкость —50%. Она задаётся как `HTMLAudioElement.volume` внутри overlay, а не как громкость файла или OBS mixer. После обновления откройте свойства Browser Source **`Типы`** и нажмите **«Обновить кэш текущей страницы»**, затем проверьте следующий alert. Включите звук именно Browser Source **`Типы`**, проверьте mixer track и громкость. Загрузка файла в DonationAlerts variation для типов больше не нужна. Исходный MP3 проверен: 1,59 с, 44,1 kHz, mono, 128 kbps.
+Локальный overlay сам проигрывает `/assets/Ui_coins.mp3` при появлении блока. Вкладка **«Настройки» → «Звук уведомления»** позволяет изменить громкость, прослушать текущий файл и заменить его на собственный MP3/WAV/OGG до16 MiB через кнопку или drag-and-drop. Пользовательский файл и громкость сохраняются при обновлениях; **«По умолчанию»** возвращает исходный MP3 и громкость50%. Стандартная громкость —50%. Она задаётся как `HTMLAudioElement.volume` внутри overlay, а не как громкость файла или OBS mixer. Начиная с2.0.35 host сам запрашивает **«Обновить кэш текущей страницы»** для Browser Source **`Типы`** после подключения к OBS. Включите звук именно Browser Source **`Типы`**, проверьте mixer track и громкость. Загрузка файла в DonationAlerts variation для типов больше не нужна. Исходный MP3 проверен: 1,59 с, 44,1 kHz, mono, 128 kbps.
 
 ## 10. `settings.json`
 

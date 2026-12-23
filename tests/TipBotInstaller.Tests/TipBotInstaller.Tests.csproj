@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <Platform>x64</Platform>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <LangVersion>7.3</LangVersion>
+    <RootNamespace>TipBotInstaller.Tests</RootNamespace>
+    <AssemblyName>TipBotInstaller.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <RestoreFallbackFolders></RestoreFallbackFolders>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <ProjectReference Include="..\..\src\TipBotInstaller\TipBotInstaller.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\deploy\TipBot-friend-release.zip" Link="TipStreamersSetup.payload.zip" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

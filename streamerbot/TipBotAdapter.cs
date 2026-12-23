@@ -38,6 +38,7 @@ public class CPHInline
     private static object _extensionBridge;
     private static string _streamerName = "RAKIYANA";
     private static bool _lifecycleRegistered;
+    private static bool _overlayRefreshCompleted;
 
     public void Dispose()
     {
@@ -857,8 +858,30 @@ public class CPHInline
         return parsed;
     }
 
+    private void TryRefreshOverlay()
+    {
+        lock (EngineLock)
+        {
+            if (_overlayRefreshCompleted) return;
+            try
+            {
+                if (!IsObsConnected()) return;
+                string response = SendObsRaw("PressInputPropertiesButton",
+                    "{\"inputName\":\"Типы\",\"propertyName\":\"refreshnocache\"}");
+                if (string.IsNullOrWhiteSpace(response)) return;
+                _overlayRefreshCompleted = true;
+                CPH.LogInfo("TipBot OBS browser source refresh requested for Типы.");
+            }
+            catch (Exception ex)
+            {
+                CPH.LogWarn("TipBot OBS browser source refresh failed (" + ex.GetType().Name + ").");
+            }
+        }
+    }
+
     private void DispatchPending(object engine, int limit)
     {
+        TryRefreshOverlay();
         // Claim immediately before each send. A process crash therefore consumes
         // an attempt only for the in-flight item, never for the rest of a batch.
         for (int i = 0; i < limit; i++)

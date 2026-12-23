@@ -95,6 +95,8 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
             throw new InvalidOperationException("Extension marker PNG was not served byte-identically.");
         CPHHost.ObsConnected = true;
         CPHHost.ObsRawHandler = (requestType, data) => "{\"baseWidth\":1920,\"baseHeight\":1080}";
+        Require(adapter.RetryOutbox(), "OBS overlay refresh");
+        Require(adapter.RetryOutbox(), "OBS overlay refresh only once");
         MethodInfo obsConnectedMethod = typeof(CPHInline_TipBotAdapterSmoke).GetMethod(
             "IsObsConnected", BindingFlags.Instance | BindingFlags.NonPublic);
         MethodInfo obsRawMethod = typeof(CPHInline_TipBotAdapterSmoke).GetMethod(
@@ -102,7 +104,9 @@ public sealed class RemoteSmokeRunner : MarshalByRefObject
         if (!(bool)obsConnectedMethod.Invoke(adapter, new object[0])
             || (string)obsRawMethod.Invoke(adapter, new object[] { "GetVideoSettings", "{}" })
                 != "{\"baseWidth\":1920,\"baseHeight\":1080}"
-            || !CPHHost.ObsRawCalls.SequenceEqual(new[] { "GetVideoSettings|{}" }))
+            || !CPHHost.ObsRawCalls.SequenceEqual(new[] {
+                "PressInputPropertiesButton|{\"inputName\":\"Типы\",\"propertyName\":\"refreshnocache\"}",
+                "GetVideoSettings|{}" }))
             throw new InvalidOperationException("Adapter did not use the existing OBS connection-0 raw delegates.");
         CPHHost.ObsConnected = false;
         CPHHost.ObsRawHandler = null;
